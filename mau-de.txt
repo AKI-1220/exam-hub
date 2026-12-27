@@ -1,0 +1,19 @@
+Môn: Toán
+Chương: Hàm số
+Mức độ: Nhận biết
+
+[TN] Nội dung câu hỏi
+A. Phương án A
+*B. Phương án đúng có dấu sao
+C. Phương án C
+D. Phương án D
+Giải: Lời giải (không bắt buộc)
+
+[DS] Đoạn dẫn của câu đúng/sai
+a) Ý thứ nhất | Đ
+b) Ý thứ hai | S
+c) Ý thứ ba | Đ
+d) Ý thứ tư | S
+
+[TLN] Câu trả lời ngắn
+Đáp án: 6

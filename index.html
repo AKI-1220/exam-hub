@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EXAM HUB</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="logo">EXAM <span>HUB</span></div>
+  <div class="row">
+    <span class="muted" id="userLabel">Khách</span>
+    <button class="ghost" data-act="theme">☼ Sáng / tối</button>
+    <button class="secondary hidden" id="logoutBtn" data-act="logout">Thoát</button>
+  </div>
+</header>
+<div id="authPage" class="wrap login"></div>
+<div id="app" class="wrap hidden">
+  <div class="layout">
+    <aside>
+      <div class="pill">KHU VỰC HỌC TẬP</div>
+      <nav id="nav">
+        <button data-act="nav" data-page="home">⌂ Tổng quan</button>
+        <button data-act="nav" data-page="practice">✎ Luyện tập</button>
+        <button data-act="nav" data-page="exam">◷ Thi thử</button>
+        <button data-act="nav" data-page="bank">▤ Ngân hàng đề</button>
+        <button data-act="nav" data-page="room">◎ Phòng luyện</button>
+        <button data-act="nav" data-page="analysis">▥ Phân tích học tập</button>
+        <button data-act="nav" data-page="mistakes">⚑ Sổ tay câu sai</button>
+        <button data-act="nav" data-page="profile">♙ Tài khoản</button>
+        <button data-act="nav" data-page="admin" id="adminNav" class="hidden">⚙ Quản trị</button>
+      </nav>
+    </aside>
+    <main id="view"></main>
+  </div>
+</div>
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true"></div>
+<div id="toast" class="toast hidden" role="status"></div>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

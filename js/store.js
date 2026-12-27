@@ -1,0 +1,162 @@
+// Lớp lưu trữ: "chế độ thử" (localStorage) hoặc Firebase.
+const memory = {};
+export const ls = {
+  get(k, fallback) {
+    try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; }
+    catch { return k in memory ? JSON.parse(memory[k]) : fallback; }
+  },
+  set(k, v) {
+    memory[k] = JSON.stringify(v);
+    try { localStorage.setItem(k, memory[k]); } catch { /* giữ trong bộ nhớ */ }
+  }
+};
+const fail = code => { throw Object.assign(new Error(code), { code }); };
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const newCode = () => String(Math.floor(100000 + Math.random() * 900000));
+
+export async function createStore(config) {
+  return config.apiKey ? firebaseStore(config) : localStore();
+}
+
+function localStore() {
+  let listener = () => {};
+  const me = () => ls.get('eh_session', null);
+  const sign = (email, pass, name) => {
+    if (!/.+@.+/.test(email)) fail('auth/invalid-email');
+    if (pass.length < 6) fail('auth/weak-password');
+    ls.set('eh_session', { uid: 'local_' + email.toLowerCase(), email, name: name || email.split('@')[0], verified: true });
+    listener(me());
+  };
+  const rooms = () => ls.get('eh_rooms', {});
+  const editRoom = (code, fn) => { const all = rooms(); if (!all[code]) fail('room/not-found'); fn(all[code]); ls.set('eh_rooms', all); };
+  return {
+    demo: true,
+    onAuth(fn) { listener = fn; fn(me()); },
+    async register(name, email, pass) { sign(email, pass, name); },
+    async login(email, pass) { sign(email, pass); },
+    async logout() { ls.set('eh_session', null); listener(null); },
+    async reset() {}, async resend() {}, async reload() { listener(me()); },
+    async isAdmin() { return true; },
+    async getResults() { return ls.get('eh_res_' + me().uid, []); },
+    async saveResult(r) {
+      const key = 'eh_res_' + me().uid;
+      ls.set(key, [r, ...ls.get(key, []).filter(x => x.id !== r.id)].sort((a, b) => b.ts - a.ts));
+    },
+    async getQuestions() { return ls.get('eh_questions', []); },
+    async addQuestions(list) { ls.set('eh_questions', [...ls.get('eh_questions', []), ...list.map(q => ({ ...q, id: newId() }))]); },
+    async updateQuestion(id, q) { ls.set('eh_questions', ls.get('eh_questions', []).map(x => x.id === id ? { ...q, id } : x)); },
+    async deleteQuestion(id) { ls.set('eh_questions', ls.get('eh_questions', []).filter(x => x.id !== id)); },
+    async createRoom(data) {
+      const code = newCode(), all = rooms(), u = me();
+      all[code] = { ...data, code, hostUid: u.uid, hostName: u.name, status: 'waiting', qids: [], startAt: 0, members: { [u.uid]: { name: u.name, done: false } } };
+      ls.set('eh_rooms', all);
+      return code;
+    },
+    async joinRoom(code) {
+      const u = me();
+      editRoom(code, r => {
+        if (r.members[u.uid]) return;
+        if (r.status !== 'waiting') fail('room/started');
+        r.members[u.uid] = { name: u.name, done: false };
+      });
+    },
+    watchRoom(code, fn) {
+      let last = '';
+      const tick = () => {
+        const r = rooms()[code], now = JSON.stringify(r || null);
+        if (now === last) return;
+        last = now;
+        fn(r || null, r ? Object.entries(r.members).map(([uid, m]) => ({ uid, ...m })) : []);
+      };
+      const timer = setInterval(tick, 1000);
+      setTimeout(tick, 0);
+      return () => clearInterval(timer);
+    },
+    async startRoom(code, qids) { editRoom(code, r => Object.assign(r, { status: 'running', qids, startAt: Date.now() })); },
+    async submitRoom(code, data) { const u = me(); editRoom(code, r => Object.assign(r.members[u.uid], data, { done: true })); },
+    async publicRooms() { return Object.values(rooms()).filter(r => r.visibility === 'public' && r.status === 'waiting'); }
+  };
+}
+
+async function firebaseStore(config) {
+  const base = 'https://www.gstatic.com/firebasejs/10.12.2/';
+  const [A, Au, F] = await Promise.all(['app', 'auth', 'firestore'].map(n => import(`${base}firebase-${n}.js`)));
+  const app = A.initializeApp(config), auth = Au.getAuth(app), db = F.getFirestore(app);
+  auth.languageCode = 'vi';
+  let listener = () => {};
+  const toUser = u => u && { uid: u.uid, email: u.email, name: u.displayName || u.email.split('@')[0], verified: u.emailVerified };
+  const uid = () => auth.currentUser.uid;
+  const myName = () => toUser(auth.currentUser).name;
+  const room = code => F.doc(db, 'rooms', code);
+  const member = code => F.doc(db, 'rooms', code, 'members', uid());
+  const list = snap => snap.docs.map(d => ({ ...d.data(), id: d.id }));
+  return {
+    demo: false,
+    onAuth(fn) { listener = fn; Au.onAuthStateChanged(auth, u => fn(toUser(u))); },
+    async register(name, email, pass) {
+      const c = await Au.createUserWithEmailAndPassword(auth, email, pass);
+      await Au.updateProfile(c.user, { displayName: name || email.split('@')[0] });
+      await Au.sendEmailVerification(c.user);
+    },
+    login: (email, pass) => Au.signInWithEmailAndPassword(auth, email, pass),
+    logout: () => Au.signOut(auth),
+    reset: email => Au.sendPasswordResetEmail(auth, email),
+    resend: () => Au.sendEmailVerification(auth.currentUser),
+    async reload() {
+      await auth.currentUser.reload();
+      await auth.currentUser.getIdToken(true);
+      listener(toUser(auth.currentUser));
+    },
+    async isAdmin() { return (await F.getDoc(F.doc(db, 'admins', uid()))).exists(); },
+    async getResults() {
+      const snap = await F.getDocs(F.collection(db, 'users', uid(), 'results'));
+      return snap.docs.map(d => JSON.parse(d.data().data)).sort((a, b) => b.ts - a.ts);
+    },
+    saveResult: r => F.setDoc(F.doc(db, 'users', uid(), 'results', r.id), { ts: r.ts, data: JSON.stringify(r) }),
+    async getQuestions() { return list(await F.getDocs(F.collection(db, 'questions'))); },
+    async addQuestions(items) {
+      for (let i = 0; i < items.length; i += 400) {
+        const batch = F.writeBatch(db);
+        items.slice(i, i + 400).forEach(q => batch.set(F.doc(F.collection(db, 'questions')), q));
+        await batch.commit();
+      }
+    },
+    updateQuestion: (id, q) => F.setDoc(F.doc(db, 'questions', id), q),
+    deleteQuestion: id => F.deleteDoc(F.doc(db, 'questions', id)),
+    async createRoom(data) {
+      let code = newCode();
+      while ((await F.getDoc(room(code))).exists()) code = newCode();
+      await F.setDoc(room(code), { ...data, hostUid: uid(), hostName: myName(), status: 'waiting', qids: [], startAt: null });
+      await F.setDoc(member(code), { name: myName(), done: false });
+      return code;
+    },
+    async joinRoom(code) {
+      const r = await F.getDoc(room(code));
+      if (!r.exists()) fail('room/not-found');
+      if ((await F.getDoc(member(code))).exists()) return;
+      if (r.data().status !== 'waiting') fail('room/started');
+      await F.setDoc(member(code), { name: myName(), done: false });
+    },
+    watchRoom(code, fn, onError) {
+      let data = null, members = null;
+      const emit = () => data && members && fn(data, members);
+      const a = F.onSnapshot(room(code), s => {
+        if (!s.exists()) return fn(null, []);
+        const d = s.data({ serverTimestamps: 'estimate' });
+        data = { ...d, code, startAt: d.startAt ? d.startAt.toMillis() : 0 };
+        emit();
+      }, onError);
+      const b = F.onSnapshot(F.collection(db, 'rooms', code, 'members'), s => {
+        members = s.docs.map(d => ({ uid: d.id, ...d.data() }));
+        emit();
+      }, onError);
+      return () => { a(); b(); };
+    },
+    startRoom: (code, qids) => F.updateDoc(room(code), { status: 'running', qids, startAt: F.serverTimestamp() }),
+    submitRoom: (code, data) => F.updateDoc(member(code), { ...data, done: true }),
+    async publicRooms() {
+      const q = F.query(F.collection(db, 'rooms'), F.where('visibility', '==', 'public'), F.where('status', '==', 'waiting'), F.limit(20));
+      return (await F.getDocs(q)).docs.map(d => ({ ...d.data(), code: d.id }));
+    }
+  };
+}
