@@ -2,7 +2,7 @@ import { firebaseConfig } from './config.js';
 import { createStore, ls } from './store.js';
 import { parse, serialize } from './parser.js';
 import { EXAMS } from './exams.js';
-import { SUBJECTS, LEVELS, FORMAT, TOAN_CHAPTERS, answered, fraction, points, maxPoints, grade, shuffle, sortByType, pickExam, chapterStats } from './score.js';
+import { SUBJECTS, LEVELS, FORMAT, CHAPTERS, answered, fraction, points, maxPoints, grade, shuffle, sortByType, pickExam, chapterStats } from './score.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => document.querySelectorAll(s);
@@ -349,7 +349,7 @@ async function enterRoomExam() {
 /* ---------- phân tích ---------- */
 function radar(subject) {
   const stats = chapterStats(results, subject);
-  const names = [...new Set([...(subject === 'Toán' ? TOAN_CHAPTERS : []), ...chaptersOf(subject), ...stats.keys()])];
+  const names = [...new Set([...CHAPTERS[subject], ...chaptersOf(subject), ...stats.keys()])];
   if (names.length < 3) return '<p class="muted">Cần ít nhất 3 chương để vẽ biểu đồ.</p>';
   const value = names.map(n => { const s = stats.get(n); return s ? s.e / s.m * 100 : null; });
   const R = 120, at = (i, r) => { const a = i / names.length * 2 * Math.PI - Math.PI / 2; return [230 + r * Math.cos(a), 180 + r * Math.sin(a)]; };

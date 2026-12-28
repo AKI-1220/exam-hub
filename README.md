@@ -22,12 +22,17 @@ Khi `js/config.js` còn trống, web chạy ở **chế độ thử**: dữ li�
 ## 4. Nhập đề
 Xem mẫu trong `mau-de.txt`. Dòng `Môn:`, `Chương:`, `Mức độ:` áp dụng cho các câu bên dưới.
 
-- Môn: Toán, Vật lý, Hóa học, Sinh học, Tiếng Anh
+- Môn: Toán, Vật lý, Hóa học, Sinh học, Lịch sử
 - Mức độ: Nhận biết, Thông hiểu, Vận dụng
 - `Đề: tên đề` gom các câu bên dưới thành một đề chọn được ở Thi thử và Phòng luyện
 - `Hình: img/abc.png` (hoặc link https) đặt trong câu hỏi để chèn hình
 - Bảng: mỗi hàng một dòng, dạng `| ô 1 | ô 2 |`
-- Mạng nhện môn Toán chia theo chương: Ứng dụng đạo hàm, Vectơ không gian, Thống kê, Nguyên hàm – Tích phân, Tọa độ Oxyz, Xác suất, Lượng giác, Mũ – Lôgarit, Hình không gian, Tọa độ phẳng (gõ đúng tên để cộng vào đúng góc)
+- Mạng nhện chia theo chương. Gõ đúng tên chương để câu hỏi cộng vào đúng góc:
+  - Toán: Ứng dụng đạo hàm · Vectơ không gian · Thống kê · Nguyên hàm – Tích phân · Tọa độ Oxyz · Xác suất · Lượng giác · Mũ – Lôgarit · Hình không gian · Tọa độ phẳng
+  - Vật lý: Vật lí nhiệt · Khí lí tưởng · Từ trường · Vật lí hạt nhân
+  - Hóa học: Ester – Lipid · Carbohydrate · Hợp chất nitrogen · Polymer · Pin điện, điện phân · Đại cương kim loại · Kim loại IA, IIA · Chuyển tiếp, phức chất
+  - Sinh học: Di truyền phân tử · Di truyền NST · Mở rộng di truyền · Di truyền quần thể · Tiến hóa · Sinh thái quần thể · Sinh thái quần xã · Phục hồi, bảo tồn
+  - Lịch sử: Chiến tranh lạnh · ASEAN · Cách mạng, kháng chiến · Đổi mới · Đối ngoại · Hồ Chí Minh
 - Công thức: đặt giữa hai dấu `$`, ví dụ `$x^2$`
 
 ## Giới hạn cần biết

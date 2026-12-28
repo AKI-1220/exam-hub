@@ -1,4 +1,4 @@
-export const SUBJECTS = ['Toán', 'Vật lý', 'Hóa học', 'Sinh học', 'Tiếng Anh'];
+export const SUBJECTS = ['Toán', 'Vật lý', 'Hóa học', 'Sinh học', 'Lịch sử'];
 export const LEVELS = ['Nhận biết', 'Thông hiểu', 'Vận dụng'];
 export const TYPES = ['mc', 'tf', 'short'];
 // Cấu trúc đề THPT từ 2025
@@ -7,10 +7,16 @@ export const FORMAT = {
   'Vật lý': { minutes: 50, mc: 18, tf: 4, short: 6 },
   'Hóa học': { minutes: 50, mc: 18, tf: 4, short: 6 },
   'Sinh học': { minutes: 50, mc: 18, tf: 4, short: 6 },
-  'Tiếng Anh': { minutes: 50, mc: 40, tf: 0, short: 0 }
+  'Lịch sử': { minutes: 50, mc: 24, tf: 4, short: 0 }
 };
-// 6 chương lớp 12 trước, sau đó là các chương lớp 10, 11 hay có trong đề
-export const TOAN_CHAPTERS = ['Ứng dụng đạo hàm', 'Vectơ không gian', 'Thống kê', 'Nguyên hàm – Tích phân', 'Tọa độ Oxyz', 'Xác suất', 'Lượng giác', 'Mũ – Lôgarit', 'Hình không gian', 'Tọa độ phẳng'];
+// Các góc của mạng nhện: chương theo sách Kết nối tri thức. Toán có thêm chương lớp 10, 11 hay gặp trong đề.
+export const CHAPTERS = {
+  'Toán': ['Ứng dụng đạo hàm', 'Vectơ không gian', 'Thống kê', 'Nguyên hàm – Tích phân', 'Tọa độ Oxyz', 'Xác suất', 'Lượng giác', 'Mũ – Lôgarit', 'Hình không gian', 'Tọa độ phẳng'],
+  'Vật lý': ['Vật lí nhiệt', 'Khí lí tưởng', 'Từ trường', 'Vật lí hạt nhân'],
+  'Hóa học': ['Ester – Lipid', 'Carbohydrate', 'Hợp chất nitrogen', 'Polymer', 'Pin điện, điện phân', 'Đại cương kim loại', 'Kim loại IA, IIA', 'Chuyển tiếp, phức chất'],
+  'Sinh học': ['Di truyền phân tử', 'Di truyền NST', 'Mở rộng di truyền', 'Di truyền quần thể', 'Tiến hóa', 'Sinh thái quần thể', 'Sinh thái quần xã', 'Phục hồi, bảo tồn'],
+  'Lịch sử': ['Chiến tranh lạnh', 'ASEAN', 'Cách mạng, kháng chiến', 'Đổi mới', 'Đối ngoại', 'Hồ Chí Minh']
+};
 
 export function maxPoints(q) {
   if (q.type === 'tf') return 1;

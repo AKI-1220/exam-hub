@@ -1,6 +1,6 @@
 import { SUBJECTS, LEVELS } from './score.js';
 
-const ALIAS = { 'toán': 'Toán', 'lý': 'Vật lý', 'vật lí': 'Vật lý', 'hóa': 'Hóa học', 'hoá': 'Hóa học', 'hoá học': 'Hóa học', 'sinh': 'Sinh học', 'anh': 'Tiếng Anh' };
+const ALIAS = { 'toán': 'Toán', 'lý': 'Vật lý', 'vật lí': 'Vật lý', 'lí': 'Vật lý', 'hóa': 'Hóa học', 'hoá': 'Hóa học', 'hoá học': 'Hóa học', 'sinh': 'Sinh học', 'sử': 'Lịch sử' };
 const findSubject = v => SUBJECTS.find(s => s.toLowerCase() === v.toLowerCase()) || ALIAS[v.toLowerCase()];
 
 export function parse(text) {
