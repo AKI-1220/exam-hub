@@ -37,6 +37,11 @@ function localStore() {
     async logout() { ls.set('eh_session', null); listener(null); },
     async reset() {}, async resend() {}, async reload() { listener(me()); },
     async isAdmin() { return true; },
+    async memberNo() {
+      const all = ls.get('eh_members', {}), id = me().uid;
+      if (!all[id]) { all[id] = 100001 + Object.keys(all).length; ls.set('eh_members', all); }
+      return all[id];
+    },
     async getResults() { return ls.get('eh_res_' + me().uid, []); },
     async saveResult(r) {
       const key = 'eh_res_' + me().uid;
@@ -108,6 +113,29 @@ async function firebaseStore(config) {
       listener(toUser(auth.currentUser));
     },
     async isAdmin() { return (await F.getDoc(F.doc(db, 'admins', uid()))).exists(); },
+    // Mã số 6 chữ số, tăng dần: cấp một lần, ghi bộ đếm và hồ sơ trong cùng một giao dịch
+    async memberNo() {
+      const mine = F.doc(db, 'users', uid()), counter = F.doc(db, 'meta', 'counter');
+      const saved = await F.getDoc(mine);
+      if (saved.exists()) return saved.data().no;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await F.runTransaction(db, async tx => {
+            const again = await tx.get(mine);
+            if (again.exists()) return again.data().no;
+            const count = await tx.get(counter);
+            const no = count.exists() ? count.data().last + 1 : 100001;
+            tx.set(counter, { last: no });
+            tx.set(mine, { no });
+            return no;
+          });
+        } catch (e) {
+          // Hai người lấy số cùng lúc thì một người bị từ chối: thử lại
+          if (attempt >= 5) throw e;
+          await new Promise(done => setTimeout(done, 300 + Math.random() * 700));
+        }
+      }
+    },
     async getResults() {
       const snap = await F.getDocs(F.collection(db, 'users', uid(), 'results'));
       return snap.docs.map(d => JSON.parse(d.data().data)).sort((a, b) => b.ts - a.ts);

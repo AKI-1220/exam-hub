@@ -21,7 +21,7 @@ const CAUSES = ['Chưa tự xác định', 'Mất kiến thức nền', 'Chưa h
 const MIN_QUESTIONS = 3; // số câu tối thiểu của một chương để gợi ý ôn tập
 const BUNDLED = EXAMS.flatMap(e => parse(e.text).questions.map((q, i) => ({ ...q, id: `${e.id}-${i + 1}`, builtin: true })));
 
-let store, user = null, isAdmin = false, bank = [], results = [];
+let store, user = null, isAdmin = false, bank = [], results = [], memberNo = null; // null: đang cấp, 0: chưa cấp được
 let quiz = null, page = 'home';
 let roomCode = '', roomData = null, roomMembers = [], unwatch = null, lobbyOver = false;
 let radarSubject = 'Toán', mistakeFilter = 'all', adminFilter = 'all', editId = '', parsed = [];
@@ -141,6 +141,16 @@ async function onUser(u) {
   $('#userLabel').textContent = user.name;
   $('#adminNav').classList.toggle('hidden', !isAdmin);
   go('home');
+  loadMemberNo(u.uid);
+}
+// Không chặn đăng nhập: lấy mã số sau khi đã vào web
+async function loadMemberNo(id) {
+  memberNo = null;
+  let no = 0;
+  try { no = await store.memberNo(); } catch (e) { console.error(e); }
+  if (user?.uid !== id) return;
+  memberNo = no;
+  if (page === 'profile') profile();
 }
 
 /* ---------- điều hướng ---------- */
@@ -410,7 +420,7 @@ function mistakesPage() {
   ${list.slice(0, 100).map(({ r, it, i, cause }) => `<div class="subject" style="margin-bottom:10px"><span class="pill">${esc(it.q.subject)} • ${esc(it.q.chapter)}</span><div><b>${text(it.q.q)}</b></div>${figure(it.q)}${statementList(it.q)}<p class="muted">Bạn chọn: ${text(answerText(it.q, it.v))}</p><p>Đáp án đúng: <b>${text(answerText(it.q, it.q.a))}</b></p><p class="muted">${text(it.q.why)}</p><label>Nguyên nhân em tự xác định</label>${select(`cause-${r.id}-${i}`, CAUSES, cause || CAUSES[0]).replace('<select', `<select data-change="cause" data-id="${r.id}" data-i="${i}"`)}</div>`).join('') || '<p class="muted">Chưa có câu sai.</p>'}</div>`);
 }
 function profile() {
-  render(`<h1>Tài khoản</h1><div class="panel"><h2>Thông tin</h2><p><b>Tên:</b> ${esc(user.name)}</p><p><b>Email:</b> ${esc(user.email)}</p><p><b>Vai trò:</b> ${isAdmin ? 'Quản trị' : 'Học sinh'}</p><p><b>Mã tài khoản (UID):</b> <code>${esc(user.uid)}</code></p><p class="muted">${store.demo ? 'Chế độ thử: dữ liệu chỉ lưu trên trình duyệt này.' : 'Tiến độ được lưu theo tài khoản, đăng nhập máy khác vẫn còn.'}</p></div>`);
+  render(`<h1>Tài khoản</h1><div class="panel"><h2>Thông tin</h2><p><b>Tên:</b> ${esc(user.name)}</p><p><b>Mã số:</b> ${memberNo ? Number(memberNo) : memberNo === 0 ? '<span class="muted">Chưa cấp được, hãy tải lại trang</span>' : '<span class="muted">Đang cấp...</span>'}</p><p><b>Email:</b> ${esc(user.email)}</p><p><b>Vai trò:</b> ${isAdmin ? 'Quản trị' : 'Học sinh'}</p><p><b>UID (để cấp quyền quản trị):</b> <code>${esc(user.uid)}</code></p><p class="muted">${store.demo ? 'Chế độ thử: dữ liệu chỉ lưu trên trình duyệt này.' : 'Tiến độ được lưu theo tài khoản, đăng nhập máy khác vẫn còn.'}</p></div>`);
 }
 
 /* ---------- quản trị ---------- */

@@ -16,6 +16,8 @@ Khi `js/config.js` còn trống, web chạy ở **chế độ thử**: dữ li�
 4. **Project settings → Your apps → Web** → chép cấu hình vào `js/config.js`.
 5. **Authentication → Settings → Authorized domains** → thêm `aki-1220.github.io`.
 
+Mỗi tài khoản có **mã số** 6 chữ số tăng dần từ 100001 (cấp ở lần đăng nhập đầu sau khi xác minh email), xem ở trang Tài khoản. Cần dùng bản `firestore.rules` mới nhất.
+
 ## 3. Tạo tài khoản quản trị
 Đăng ký, xác minh email, vào trang **Tài khoản** và chép **UID**. Trong Firestore tạo collection `admins`, thêm document có **Document ID = UID** (thêm một field bất kỳ), rồi tải lại web.
 

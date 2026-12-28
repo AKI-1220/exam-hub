@@ -10,6 +10,30 @@ service cloud.firestore {
       allow get: if me(uid);
       allow write: if false;
     }
+    // Mã số 6 chữ số: tăng dần từ 100001, mỗi người một mã, không tự chọn và không đổi được
+    match /meta/counter {
+      allow get: if ok();
+      allow create: if ok()
+        && !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && request.resource.data.keys().hasOnly(['last'])
+        && request.resource.data.last == 100001
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.no == 100001;
+      allow update: if ok()
+        && !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && request.resource.data.keys().hasOnly(['last'])
+        && request.resource.data.last == resource.data.last + 1
+        && request.resource.data.last <= 999999
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.no == request.resource.data.last;
+    }
+    match /users/{uid} {
+      allow get: if me(uid);
+      // Chỉ tạo được khi bộ đếm tăng trong cùng giao dịch
+      allow create: if me(uid)
+        && request.resource.data.keys().hasOnly(['no'])
+        && request.resource.data.no == getAfter(/databases/$(database)/documents/meta/counter).data.last
+        && (!exists(/databases/$(database)/documents/meta/counter)
+          || request.resource.data.no == get(/databases/$(database)/documents/meta/counter).data.last + 1);
+    }
     match /users/{uid}/results/{id} {
       allow read, write: if me(uid);
     }
