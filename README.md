@@ -27,7 +27,7 @@ Xem mẫu trong `mau-de.txt`. Dòng `Môn:`, `Chương:`, `Mức độ:` áp d�
 - `Đề: tên đề` gom các câu bên dưới thành một đề chọn được ở Thi thử và Phòng luyện
 - `Hình: img/abc.png` (hoặc link https) đặt trong câu hỏi để chèn hình
 - Bảng: mỗi hàng một dòng, dạng `| ô 1 | ô 2 |`
-- 6 góc mạng nhện môn Toán: Hàm số, Oxyz, Tích phân, Hình không gian, Xác suất – Thống kê, Mũ – Log (gõ đúng tên để cộng vào đúng góc)
+- Mạng nhện môn Toán chia theo chương: Ứng dụng đạo hàm, Vectơ không gian, Thống kê, Nguyên hàm – Tích phân, Tọa độ Oxyz, Xác suất, Lượng giác, Mũ – Lôgarit, Hình không gian, Tọa độ phẳng (gõ đúng tên để cộng vào đúng góc)
 - Công thức: đặt giữa hai dấu `$`, ví dụ `$x^2$`
 
 ## Giới hạn cần biết

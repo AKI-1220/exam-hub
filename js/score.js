@@ -9,7 +9,8 @@ export const FORMAT = {
   'Sinh học': { minutes: 50, mc: 18, tf: 4, short: 6 },
   'Tiếng Anh': { minutes: 50, mc: 40, tf: 0, short: 0 }
 };
-export const TOAN_CHAPTERS = ['Hàm số', 'Oxyz', 'Tích phân', 'Hình không gian', 'Xác suất – Thống kê', 'Mũ – Log'];
+// 6 chương lớp 12 trước, sau đó là các chương lớp 10, 11 hay có trong đề
+export const TOAN_CHAPTERS = ['Ứng dụng đạo hàm', 'Vectơ không gian', 'Thống kê', 'Nguyên hàm – Tích phân', 'Tọa độ Oxyz', 'Xác suất', 'Lượng giác', 'Mũ – Lôgarit', 'Hình không gian', 'Tọa độ phẳng'];
 
 export function maxPoints(q) {
   if (q.type === 'tf') return 1;

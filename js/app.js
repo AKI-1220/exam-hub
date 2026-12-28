@@ -18,7 +18,7 @@ function text(s) {
 const figure = q => q.img ? `<img class="qfig" src="${esc(q.img)}" alt="Hình vẽ của câu hỏi">` : '';
 const MODES = { practice: 'Luyện tập', exam: 'Thi thử', bank: 'Đề tự tạo', room: 'Phòng luyện' };
 const CAUSES = ['Chưa tự xác định', 'Mất kiến thức nền', 'Chưa hiểu bản chất', 'Nhầm công thức/định nghĩa', 'Sai biến đổi hoặc tính toán', 'Đọc thiếu/nhầm dữ kiện', 'Chọn nhầm đáp án', 'Khác'];
-const MIN_QUESTIONS = 5;
+const MIN_QUESTIONS = 3; // số câu tối thiểu của một chương để gợi ý ôn tập
 const BUNDLED = EXAMS.flatMap(e => parse(e.text).questions.map((q, i) => ({ ...q, id: `${e.id}-${i + 1}`, builtin: true })));
 
 let store, user = null, isAdmin = false, bank = [], results = [];
@@ -63,6 +63,9 @@ function errorText(e) {
 }
 const select = (id, values, chosen, change = '') => `<select id="${id}" class="field" ${change ? `data-change="${change}"` : ''}>${values.map(v => { const [val, label] = Array.isArray(v) ? v : [v, v]; return `<option value="${esc(val)}" ${val === chosen ? 'selected' : ''}>${esc(label)}</option>`; }).join('')}</select>`;
 const chaptersOf = subject => [...new Set(bank.filter(q => q.subject === subject).map(q => q.chapter))];
+const bundledById = new Map(BUNDLED.map(q => [q.id, q]));
+// Bài đã lưu giữ bản sao câu hỏi: lấy lại tên chương mới nhất cho câu của đề kèm sẵn
+const refreshChapters = questions => questions.forEach(q => { const b = bundledById.get(q.id); if (b) q.chapter = b.chapter; });
 const loadBank = async () => [...BUNDLED, ...await store.getQuestions()];
 const setsOf = subject => [...new Set(bank.filter(q => q.subject === subject && q.set).map(q => q.set))];
 const setOptions = subject => [...setsOf(subject).map(s => [s, s]), ['', 'Trộn ngẫu nhiên từ ngân hàng']];
@@ -124,6 +127,7 @@ async function onUser(u) {
   for (const r of ls.get('eh_pending_' + user.uid, [])) { results = [r, ...results.filter(x => x.id !== r.id)]; persist(r); }
   results.sort((a, b) => b.ts - a.ts);
   quiz = ls.get('eh_draft_' + user.uid, null);
+  refreshChapters([...results.flatMap(r => r.items.map(it => it.q)), ...(quiz?.qs || [])]);
   $('#authPage').classList.add('hidden'); $('#app').classList.remove('hidden'); $('#logoutBtn').classList.remove('hidden');
   $('#userLabel').textContent = user.name;
   $('#adminNav').classList.toggle('hidden', !isAdmin);
@@ -347,17 +351,19 @@ function radar(subject) {
   const stats = chapterStats(results, subject);
   const names = [...new Set([...(subject === 'Toán' ? TOAN_CHAPTERS : []), ...chaptersOf(subject), ...stats.keys()])];
   if (names.length < 3) return '<p class="muted">Cần ít nhất 3 chương để vẽ biểu đồ.</p>';
-  const value = names.map(n => { const s = stats.get(n); return s && s.n >= MIN_QUESTIONS ? s.e / s.m * 100 : null; });
-  const R = 130, at = (i, r) => { const a = i / names.length * 2 * Math.PI - Math.PI / 2; return [230 + r * Math.cos(a), 180 + r * Math.sin(a)]; };
+  const value = names.map(n => { const s = stats.get(n); return s ? s.e / s.m * 100 : null; });
+  const R = 120, at = (i, r) => { const a = i / names.length * 2 * Math.PI - Math.PI / 2; return [230 + r * Math.cos(a), 180 + r * Math.sin(a)]; };
   const ring = k => names.map((_, i) => at(i, R * k).join(',')).join(' ');
   const dots = value.map((v, i) => v === null ? null : at(i, v / 100 * R)).filter(Boolean);
-  const labels = names.map((n, i) => { const [x, y] = at(i, R + 16); const anchor = Math.abs(x - 230) < 10 ? 'middle' : x > 230 ? 'start' : 'end'; return `<text x="${x}" y="${y + 5}" text-anchor="${anchor}" fill="currentColor" font-size="14">${esc(n)}</text>`; }).join('');
+  // Tên chương dài được ngắt thành 2 dòng để đọc được trên điện thoại
+  const lines = n => { const w = n.split(' '); if (n.length <= 11 || w.length < 2) return [n]; const k = Math.ceil(w.length / 2); return [w.slice(0, k).join(' '), w.slice(k).join(' ')]; };
+  const labels = names.map((n, i) => { const [x, y] = at(i, R + 18); const anchor = Math.abs(x - 230) < 10 ? 'middle' : x > 230 ? 'start' : 'end'; const part = lines(n); return `<text text-anchor="${anchor}" fill="currentColor" font-size="15">${part.map((t, k) => `<tspan x="${x}" y="${y + 5 + (k - (part.length - 1) / 2) * 17}">${esc(t)}</tspan>`).join('')}</text>`; }).join('');
   const rows = names.map((n, i) => ({ n, v: value[i], count: stats.get(n)?.n || 0 }));
   const weak = rows.filter(x => x.v !== null).sort((a, b) => a.v - b.v);
-  return `<svg viewBox="-90 0 640 360" style="width:100%;max-width:620px;display:block;margin:auto" role="img" aria-label="Biểu đồ mạng nhện ${esc(subject)}">
+  return `<svg viewBox="-15 5 490 360" style="width:100%;max-width:620px;display:block;margin:auto" role="img" aria-label="Biểu đồ mạng nhện ${esc(subject)}">
   <g fill="none" stroke="var(--line)" stroke-width="1.5">${[0.2, 0.4, 0.6, 0.8, 1].map(k => `<polygon points="${ring(k)}"/>`).join('')}${names.map((_, i) => `<line x1="230" y1="180" x2="${at(i, R)[0]}" y2="${at(i, R)[1]}"/>`).join('')}</g>
   ${dots.length > 2 ? `<polygon points="${dots.map(d => d.join(',')).join(' ')}" fill="var(--accent)" fill-opacity=".25" stroke="var(--accent)" stroke-width="3"/>` : ''}${dots.map(d => `<circle cx="${d[0]}" cy="${d[1]}" r="5" fill="var(--accent)"/>`).join('')}${labels}</svg>
-  ${rows.map(x => `<p class="between"><span>${esc(x.n)}</span><b>${x.v === null ? `<span class="muted">Chưa đủ dữ liệu (${x.count}/${MIN_QUESTIONS})</span>` : Math.round(x.v) + '%'}</b></p>`).join('')}
+  ${rows.map(x => `<p class="between"><span>${esc(x.n)}</span><b>${x.v === null ? '<span class="muted">Chưa làm câu nào</span>' : `${Math.round(x.v)}% <span class="tag">(${x.count} câu)</span>`}</b></p>`).join('')}
   ${weak.length ? `<div class="answer-box">Cần ôn trước: <b>${weak.slice(0, 2).map(x => esc(x.n)).join(', ')}</b></div>` : ''}`;
 }
 function analysis() {
@@ -382,7 +388,7 @@ function profile() {
 
 /* ---------- quản trị ---------- */
 const TEMPLATE = `Môn: Toán
-Chương: Hàm số
+Chương: Ứng dụng đạo hàm
 Mức độ: Nhận biết
 
 [TN] Nội dung câu hỏi

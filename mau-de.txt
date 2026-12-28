@@ -1,6 +1,6 @@
 Môn: Toán
 Đề: Tên đề (không bắt buộc)
-Chương: Hàm số
+Chương: Ứng dụng đạo hàm
 Mức độ: Nhận biết
 
 [TN] Nội dung câu hỏi
