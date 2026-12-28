@@ -126,8 +126,11 @@ async function firebaseStore(config) {
     async createRoom(data) {
       let code = newCode();
       while ((await F.getDoc(room(code))).exists()) code = newCode();
-      await F.setDoc(room(code), { ...data, hostUid: uid(), hostName: myName(), status: 'waiting', qids: [], startAt: null });
-      await F.setDoc(member(code), { name: myName(), done: false });
+      // Ghi phòng và chủ phòng trong một lần: hoặc được cả hai, hoặc không có gì
+      const batch = F.writeBatch(db);
+      batch.set(room(code), { ...data, hostUid: uid(), hostName: myName(), status: 'waiting', qids: [], startAt: null });
+      batch.set(member(code), { name: myName(), done: false });
+      await batch.commit();
       return code;
     },
     async joinRoom(code) {

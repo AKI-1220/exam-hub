@@ -27,9 +27,22 @@ service cloud.firestore {
       match /members/{uid} {
         allow get: if me(uid);
         allow list: if ok() && exists(/databases/$(database)/documents/rooms/$(code)/members/$(request.auth.uid));
-        allow create: if me(uid) && get(/databases/$(database)/documents/rooms/$(code)).data.status == 'waiting';
-        // Mỗi người chỉ nộp một lần
-        allow update: if me(uid) && resource.data.done == false;
+        // Vào phòng chỉ được ghi tên, chưa được có điểm (getAfter: chủ phòng tạo phòng và vào cùng một lần)
+        allow create: if me(uid)
+          && getAfter(/databases/$(database)/documents/rooms/$(code)).data.status == 'waiting'
+          && request.resource.data.keys().hasOnly(['name', 'done'])
+          && request.resource.data.name is string
+          && request.resource.data.done == false;
+        // Mỗi người chỉ nộp một lần, khi phòng đã bắt đầu, điểm từ 0 đến 10
+        allow update: if me(uid) && resource.data.done == false
+          && get(/databases/$(database)/documents/rooms/$(code)).data.status == 'running'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'score', 'correct', 'total', 'seconds'])
+          && request.resource.data.done == true
+          && request.resource.data.score is number
+          && request.resource.data.score >= 0 && request.resource.data.score <= 10
+          && request.resource.data.correct is int && request.resource.data.total is int
+          && request.resource.data.correct >= 0 && request.resource.data.correct <= request.resource.data.total
+          && request.resource.data.seconds is int && request.resource.data.seconds >= 0;
       }
     }
   }
