@@ -5,13 +5,15 @@ const findSubject = v => SUBJECTS.find(s => s.toLowerCase() === v.toLowerCase())
 
 export function parse(text) {
   const questions = [], errors = [];
-  let subject = '', chapter = '', level = '', cur = null;
+  let subject = '', chapter = '', level = '', set = '', cur = null;
 
   const finish = () => {
     if (!cur) return;
     const { line, type, body, options, stars, tf, short, why } = cur;
     const bad = msg => errors.push(`Dòng ${line}: ${msg}`);
     const q = { subject: cur.subject, chapter: cur.chapter, level: cur.level, type, q: body.join('\n').trim(), why: why.join('\n').trim() };
+    if (cur.set) q.set = cur.set;
+    if (cur.img) q.img = cur.img;
     cur = null;
     if (!q.subject) return bad('thiếu dòng "Môn:" hoặc tên môn chưa đúng.');
     if (!q.chapter) return bad('thiếu dòng "Chương:".');
@@ -34,16 +36,18 @@ export function parse(text) {
     const s = raw.trim();
     let m;
     if ((m = s.match(/^Môn\s*:\s*(.*)$/i))) { finish(); subject = findSubject(m[1].trim()) || ''; if (!subject) errors.push(`Dòng ${i + 1}: không nhận ra môn "${m[1]}".`); return; }
+    if ((m = s.match(/^Đề\s*:\s*(.*)$/i))) { finish(); set = m[1].trim(); return; }
     if ((m = s.match(/^Chương\s*:\s*(.*)$/i))) { finish(); chapter = m[1].trim(); return; }
     if ((m = s.match(/^Mức độ\s*:\s*(.*)$/i))) { finish(); level = LEVELS.find(l => l.toLowerCase() === m[1].trim().toLowerCase()) || ''; return; }
     if ((m = s.match(/^\[(TN|DS|ĐS|TLN)\]\s*(.*)$/i))) {
       finish();
       const tag = m[1].toUpperCase();
-      cur = { line: i + 1, subject, chapter, level, type: tag === 'TN' ? 'mc' : tag === 'TLN' ? 'short' : 'tf', body: m[2] ? [m[2]] : [], options: [], stars: [], tf: [], short: '', why: [], inWhy: false };
+      cur = { line: i + 1, subject, chapter, level, set, img: '', type: tag === 'TN' ? 'mc' : tag === 'TLN' ? 'short' : 'tf', body: m[2] ? [m[2]] : [], options: [], stars: [], tf: [], short: '', why: [], inWhy: false };
       return;
     }
     if (!s) return;
     if (!cur) { errors.push(`Dòng ${i + 1}: nội dung nằm ngoài câu hỏi (thiếu [TN], [DS] hoặc [TLN]).`); return; }
+    if ((m = s.match(/^Hình\s*:\s*((?:https?:|data:image\/)\S+|\S+\.(?:png|jpe?g|gif|svg|webp))$/i))) { cur.img = m[1]; return; }
     if ((m = s.match(/^Giải\s*:\s*(.*)$/i))) { cur.inWhy = true; if (m[1]) cur.why.push(m[1]); return; }
     if (cur.inWhy) { cur.why.push(s); return; }
     if (cur.type === 'mc' && (m = s.match(/^(\*)?\s*([A-D])[.)]\s*(.*)$/)) && 'ABCD'.indexOf(m[2]) === cur.options.length) {
@@ -64,7 +68,9 @@ export function parse(text) {
 export function serialize(q) {
   const out = [`Môn: ${q.subject}`, `Chương: ${q.chapter}`];
   if (q.level) out.push(`Mức độ: ${q.level}`);
+  if (q.set) out.push(`Đề: ${q.set}`);
   out.push('', `[${q.type === 'mc' ? 'TN' : q.type === 'tf' ? 'DS' : 'TLN'}] ${q.q}`);
+  if (q.img) out.push(`Hình: ${q.img}`);
   if (q.type === 'mc') q.o.forEach((o, i) => out.push(`${q.a === i ? '*' : ''}${'ABCD'[i]}. ${o}`));
   if (q.type === 'tf') q.statements.forEach((t, i) => out.push(`${'abcd'[i]}) ${t} | ${q.a[i] ? 'Đ' : 'S'}`));
   if (q.type === 'short') out.push(`Đáp án: ${q.a}`);

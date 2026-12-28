@@ -2,7 +2,7 @@
 
 Web luyện thi THPT: luyện tập, thi thử, ngân hàng đề, phòng luyện, mạng nhện theo chương, sổ tay câu sai.
 
-Chưa có câu hỏi nào sẵn. Đề được nhập ở trang **Quản trị**.
+Có sẵn 1 đề Toán đủ 22 câu (Thi thử → chọn Đề). Đáp án và lời giải của đề này là tự giải, không phải đáp án chính thức. Đề khác nhập ở trang **Quản trị**.
 
 ## 1. Bật web (GitHub Pages)
 Repo → **Settings → Pages** → Source: *Deploy from a branch* → `main`, thư mục `/ (root)` → **Save**.
@@ -24,9 +24,12 @@ Xem mẫu trong `mau-de.txt`. Dòng `Môn:`, `Chương:`, `Mức độ:` áp d�
 
 - Môn: Toán, Vật lý, Hóa học, Sinh học, Tiếng Anh
 - Mức độ: Nhận biết, Thông hiểu, Vận dụng
+- `Đề: tên đề` gom các câu bên dưới thành một đề chọn được ở Thi thử và Phòng luyện
+- `Hình: img/abc.png` (hoặc link https) đặt trong câu hỏi để chèn hình
+- Bảng: mỗi hàng một dòng, dạng `| ô 1 | ô 2 |`
 - 6 góc mạng nhện môn Toán: Hàm số, Oxyz, Tích phân, Hình không gian, Xác suất – Thống kê, Mũ – Log (gõ đúng tên để cộng vào đúng góc)
 - Công thức: đặt giữa hai dấu `$`, ví dụ `$x^2$`
 
 ## Giới hạn cần biết
 - Đáp án được tải về trình duyệt để chấm, người rành kỹ thuật có thể xem được hoặc tự sửa điểm. Phù hợp để tự ôn, chưa phù hợp thi xếp hạng nghiêm túc.
-- Chưa chèn được hình vào câu hỏi.
+- Hình phải là file có sẵn trong repo hoặc link ảnh, trang Quản trị chưa tải ảnh lên được.
