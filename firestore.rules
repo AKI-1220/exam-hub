@@ -21,8 +21,13 @@ service cloud.firestore {
       allow get: if ok();
       allow list: if ok() && resource.data.visibility == 'public';
       allow create: if ok() && request.resource.data.hostUid == request.auth.uid;
-      // Chỉ chủ phòng được bấm bắt đầu
-      allow update, delete: if ok() && resource.data.hostUid == request.auth.uid;
+      // Chủ phòng chỉ được bấm bắt đầu khi phòng đang chờ: không sửa gì khác, không xóa phòng
+      allow update: if ok() && resource.data.hostUid == request.auth.uid
+        && resource.data.status == 'waiting'
+        && request.resource.data.status == 'running'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'qids', 'startAt'])
+        && request.resource.data.qids is list
+        && request.resource.data.startAt == request.time;
 
       match /members/{uid} {
         allow get: if me(uid);
