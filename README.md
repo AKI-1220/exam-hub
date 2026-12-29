@@ -24,7 +24,7 @@ Mỗi tài khoản có **mã số** 6 chữ số tăng dần từ 100001 (cấp 
 ## 4. Nhập đề
 Xem mẫu trong `mau-de.txt`. Dòng `Môn:`, `Chương:`, `Mức độ:` áp dụng cho các câu bên dưới.
 
-- Môn: Toán, Vật lý, Hóa học, Sinh học, Lịch sử
+- Môn: Toán, Vật lý, Hóa học, Sinh học, Lịch sử, Địa lí
 - Mức độ: Nhận biết, Thông hiểu, Vận dụng
 - `Đề: tên đề` gom các câu bên dưới thành một đề chọn được ở Thi thử và Phòng luyện
 - `Hình: img/abc.png` (hoặc link https) đặt trong câu hỏi để chèn hình
@@ -35,6 +35,7 @@ Xem mẫu trong `mau-de.txt`. Dòng `Môn:`, `Chương:`, `Mức độ:` áp d�
   - Hóa học: Ester – Lipid · Carbohydrate · Hợp chất nitrogen · Polymer · Pin điện, điện phân · Đại cương kim loại · Kim loại IA, IIA · Chuyển tiếp, phức chất
   - Sinh học: Di truyền phân tử · Di truyền NST · Mở rộng di truyền · Di truyền quần thể · Tiến hóa · Sinh thái quần thể · Sinh thái quần xã · Phục hồi, bảo tồn
   - Lịch sử: Chiến tranh lạnh · ASEAN · Cách mạng, kháng chiến · Đổi mới · Đối ngoại · Hồ Chí Minh
+  - Địa lí: Tự nhiên Việt Nam · Dân cư · Cơ cấu kinh tế · Nông, lâm, thủy sản · Công nghiệp · Dịch vụ · Các vùng kinh tế · Biểu đồ, số liệu
 - Công thức: đặt giữa hai dấu `$`, ví dụ `$x^2$`
 
 ## 5. Phòng xếp hạng (chỉ quản trị tạo được)

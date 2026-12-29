@@ -1,4 +1,4 @@
-export const SUBJECTS = ['Toán', 'Vật lý', 'Hóa học', 'Sinh học', 'Lịch sử'];
+export const SUBJECTS = ['Toán', 'Vật lý', 'Hóa học', 'Sinh học', 'Lịch sử', 'Địa lí'];
 export const LEVELS = ['Nhận biết', 'Thông hiểu', 'Vận dụng'];
 export const TYPES = ['mc', 'tf', 'short'];
 // Cấu trúc đề THPT từ 2025
@@ -7,7 +7,8 @@ export const FORMAT = {
   'Vật lý': { minutes: 50, mc: 18, tf: 4, short: 6 },
   'Hóa học': { minutes: 50, mc: 18, tf: 4, short: 6 },
   'Sinh học': { minutes: 50, mc: 18, tf: 4, short: 6 },
-  'Lịch sử': { minutes: 50, mc: 24, tf: 4, short: 0 }
+  'Lịch sử': { minutes: 50, mc: 24, tf: 4, short: 0 },
+  'Địa lí': { minutes: 50, mc: 18, tf: 4, short: 6 }
 };
 // Các góc của mạng nhện: chương theo sách Kết nối tri thức. Toán có thêm chương lớp 10, 11 hay gặp trong đề.
 export const CHAPTERS = {
@@ -15,7 +16,8 @@ export const CHAPTERS = {
   'Vật lý': ['Vật lí nhiệt', 'Khí lí tưởng', 'Từ trường', 'Vật lí hạt nhân'],
   'Hóa học': ['Ester – Lipid', 'Carbohydrate', 'Hợp chất nitrogen', 'Polymer', 'Pin điện, điện phân', 'Đại cương kim loại', 'Kim loại IA, IIA', 'Chuyển tiếp, phức chất'],
   'Sinh học': ['Di truyền phân tử', 'Di truyền NST', 'Mở rộng di truyền', 'Di truyền quần thể', 'Tiến hóa', 'Sinh thái quần thể', 'Sinh thái quần xã', 'Phục hồi, bảo tồn'],
-  'Lịch sử': ['Chiến tranh lạnh', 'ASEAN', 'Cách mạng, kháng chiến', 'Đổi mới', 'Đối ngoại', 'Hồ Chí Minh']
+  'Lịch sử': ['Chiến tranh lạnh', 'ASEAN', 'Cách mạng, kháng chiến', 'Đổi mới', 'Đối ngoại', 'Hồ Chí Minh'],
+  'Địa lí': ['Tự nhiên Việt Nam', 'Dân cư', 'Cơ cấu kinh tế', 'Nông, lâm, thủy sản', 'Công nghiệp', 'Dịch vụ', 'Các vùng kinh tế', 'Biểu đồ, số liệu']
 };
 
 export function maxPoints(q) {
