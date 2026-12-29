@@ -63,13 +63,14 @@ export function pickExam(bank, subject) {
   const f = FORMAT[subject];
   return TYPES.flatMap(t => shuffle(bank.filter(q => q.subject === subject && q.type === t)).slice(0, f[t]));
 }
+// Luyện tập / đề tự tạo: câu bỏ trống và chưa xem đáp án thì chưa tính là đã làm
+export const attempted = (r, it) => !((r.mode === 'practice' || r.mode === 'bank') && !it.seen && !answered(it.q, it.v));
 export function chapterStats(results, subject) {
   const map = new Map(), counted = new Set();
   // Mỗi câu chỉ tính lần làm đầu: từ lần sau người làm đã biết đáp án
   for (const r of [...results].sort((a, b) => a.ts - b.ts)) for (const it of r.items) {
     if (it.q.subject !== subject || counted.has(it.q.id)) continue;
-    // Luyện tập / đề tự tạo: câu bỏ trống và chưa xem đáp án thì chưa tính là đã làm
-    if ((r.mode === 'practice' || r.mode === 'bank') && !it.seen && !answered(it.q, it.v)) continue;
+    if (!attempted(r, it)) continue;
     counted.add(it.q.id);
     const s = map.get(it.q.chapter) || { e: 0, m: 0, n: 0 };
     s.e += points(it.q, it.v); s.m += maxPoints(it.q); s.n++;

@@ -73,6 +73,8 @@ textarea.field{min-height:260px;resize:vertical;font-family:ui-monospace,monospa
 .qopt,.question-card h3,.tf-statement{overflow-wrap:anywhere}
 .table-wrap{overflow-x:auto}
 .checks{display:flex;flex-wrap:wrap;gap:8px 16px;margin:6px 0 12px}
+.check{display:flex;align-items:center;gap:8px;margin:2px 0 12px;cursor:pointer}
+button.cause-row{display:flex;justify-content:space-between;gap:10px;width:100%;margin:6px 0;color:var(--text);text-align:left}
 .qfig{display:block;box-sizing:border-box;max-width:100%;height:auto;margin:8px auto 14px;padding:8px;background:#fff;border-radius:10px}
 .qtable{width:auto;margin:10px 0;border-collapse:collapse;font-size:14px;font-weight:400}
 .qtable td{border:1px solid var(--line);padding:6px 10px;text-align:center;white-space:nowrap}

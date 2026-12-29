@@ -1,8 +1,8 @@
 import { firebaseConfig } from './config.js';
-import { createStore, ls } from './store.js';
+import { createStore, ls, GRACE } from './store.js';
 import { parse, serialize } from './parser.js';
 import { EXAMS } from './exams.js';
-import { SUBJECTS, LEVELS, FORMAT, CHAPTERS, answered, fraction, points, maxPoints, grade, shuffle, sortByType, pickExam, chapterStats } from './score.js';
+import { SUBJECTS, LEVELS, FORMAT, CHAPTERS, answered, fraction, points, maxPoints, grade, shuffle, sortByType, pickExam, chapterStats, attempted } from './score.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => document.querySelectorAll(s);
@@ -17,14 +17,16 @@ function text(s) {
 }
 const figure = q => q.img ? `<img class="qfig" src="${esc(q.img)}" alt="Hình vẽ của câu hỏi">` : '';
 const MODES = { practice: 'Luyện tập', exam: 'Thi thử', bank: 'Đề tự tạo', room: 'Phòng luyện' };
-const CAUSES = ['Chưa tự xác định', 'Mất kiến thức nền', 'Chưa hiểu bản chất', 'Nhầm công thức/định nghĩa', 'Sai biến đổi hoặc tính toán', 'Đọc thiếu/nhầm dữ kiện', 'Chọn nhầm đáp án', 'Khác'];
+const CAUSES = ['Chưa tự xác định', 'Mất kiến thức nền', 'Chưa hiểu bản chất', 'Nhầm công thức/định nghĩa', 'Sai biến đổi hoặc tính toán', 'Đọc thiếu/nhầm dữ kiện', 'Chọn nhầm đáp án', 'Thiếu kỹ năng', 'Hết thời gian', 'Khác'];
 const MIN_QUESTIONS = 3; // số câu tối thiểu của một chương để gợi ý ôn tập
 const BUNDLED = EXAMS.flatMap(e => parse(e.text).questions.map((q, i) => ({ ...q, id: `${e.id}-${i + 1}`, builtin: true })));
 
 let store, user = null, isAdmin = false, bank = [], results = [], memberNo = null; // null: đang cấp, 0: chưa cấp được
 let quiz = null, page = 'home';
-let roomCode = '', roomData = null, roomMembers = [], unwatch = null, lobbyOver = false;
-let radarSubject = 'Toán', mistakeFilter = 'all', adminFilter = 'all', editId = '', parsed = [];
+let roomCode = '', roomData = null, roomMembers = [], unwatch = null, lobbyPhase = '';
+let board = null; // bảng điểm phòng xếp hạng đã hết giờ
+let secretBank = []; // đề kín, chỉ quản trị tải được
+let radarSubject = 'Toán', mistakeFilter = 'all', causeFilter = '', adminFilter = 'all', editId = '', parsed = [];
 
 /* ---------- tiện ích ---------- */
 function typeset(el) {
@@ -71,6 +73,18 @@ const setsOf = subject => [...new Set(bank.filter(q => q.subject === subject && 
 const setOptions = subject => [...setsOf(subject).map(s => [s, s]), ['', 'Trộn ngẫu nhiên từ ngân hàng']];
 const examQuestions = (subject, set) => set ? bank.filter(q => q.subject === subject && q.set === set) : pickExam(bank, subject);
 const fmtTime = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+const loadSecret = () => store.getSecret().catch(e => { console.error(e); return []; });
+const secretSets = subject => [...new Set(secretBank.filter(q => q.subject === subject && q.set).map(q => q.set))];
+const roomSetOptions = (subject, ranked) => !ranked ? setOptions(subject)
+  : secretSets(subject).length ? secretSets(subject).map(s => [s, s]) : [['', 'Chưa có đề kín cho môn này']];
+// Thời điểm phòng đóng hẳn
+const closeAt = r => r.startAt + r.minutes * 60000 + (r.ranked === true ? GRACE : 0);
+const roomPhase = r => r.status === 'waiting' ? 'waiting' : Date.now() < r.startAt + r.minutes * 60000 ? 'running' : Date.now() < closeAt(r) ? 'closing' : 'over';
+function tally(items) {
+  const blank = items.filter(it => !answered(it.q, it.v)).length;
+  const right = items.filter(it => fraction(it.q, it.v) === 1).length;
+  return `Đúng trọn vẹn <b>${right}</b> • Sai <b>${items.length - right - blank}</b> • Bỏ trống <b>${blank}</b>`;
+}
 const average = list => list.length ? (list.reduce((a, r) => a + r.score, 0) / list.length).toFixed(1) : '—';
 const unlocked = r => !r.unlockAt || r.unlocked || Date.now() >= r.unlockAt;
 // Mỗi câu sai chỉ hiện một lần: lấy lần sai mới nhất, giữ nguyên nhân đã chọn trước đó
@@ -125,13 +139,15 @@ async function submitAuth(kind) {
   }
 }
 async function onUser(u) {
-  if (!u) { user = null; quiz = null; results = []; bank = []; leaveRoom(); return showAuth('login'); }
+  if (!u) { user = null; quiz = null; results = []; bank = []; secretBank = []; leaveRoom(); return showAuth('login'); }
   if (!u.verified) return showAuth('verify', u);
   if (user?.uid === u.uid) return;
   user = u; showAuth('loading');
   try {
     [isAdmin, bank, results] = await Promise.all([store.isAdmin(), loadBank(), store.getResults()]);
   } catch (e) { console.error(e); user = null; return showAuth('error'); }
+  secretBank = isAdmin ? await loadSecret() : [];
+  for (const x of ls.get('eh_ans_' + user.uid, [])) sendAnswers(x.code, x.ans);
   for (const r of ls.get('eh_pending_' + user.uid, [])) { results = [r, ...results.filter(x => x.id !== r.id)]; persist(r); }
   for (const x of ls.get('eh_score_' + user.uid, [])) sendRoomScore(x.code, x.data, true);
   results.sort((a, b) => b.ts - a.ts);
@@ -187,7 +203,9 @@ function practice(subject = 'Toán') {
   <label>Môn</label>${select('pSubject', SUBJECTS, subject, 'pSubject')}
   <label>Chương</label>${select('pChapter', [['', 'Tất cả chương'], ...chaptersOf(subject).map(c => [c, c])], '')}
   <label>Mức độ</label>${select('pLevel', [['', 'Tất cả mức độ'], ...LEVELS.map(l => [l, l])], '')}
+  <label>Dạng câu</label>${select('pType', [['', 'Tất cả dạng'], ['mc', 'Trắc nghiệm 4 phương án'], ['tf', 'Đúng/sai'], ['short', 'Trả lời ngắn']], '')}
   <label>Số câu</label><input id="pCount" class="field" type="number" min="1" value="10">
+  <label class="check"><input type="checkbox" id="pFresh"> Chỉ lấy câu chưa từng làm</label>
   <button data-act="startPractice">Bắt đầu luyện</button></div>${emptyBank()}`);
 }
 function exam(subject = 'Toán', set = setsOf(subject)[0] || '') {
@@ -218,11 +236,11 @@ function bankPage(subject = 'Toán') {
 /* ---------- làm bài ---------- */
 const saveDraft = () => { if (user && quiz) ls.set('eh_draft_' + user.uid, quiz); };
 const clearDraft = () => { if (user) ls.set('eh_draft_' + user.uid, null); quiz = null; };
-async function startQuiz({ mode, subject, questions, minutes = 0, title, id, end, roomCode: code }) {
+async function startQuiz({ mode, subject, questions, minutes = 0, title, id, end, roomCode: code, ranked = false, closeAt = 0 }) {
   if (!questions.length) return toast('Chưa có câu hỏi phù hợp.');
   if (quiz && quiz.id !== id && !(await ask('Bạn đang làm dở một bài. Bỏ bài đó và làm bài mới?', 'Bỏ bài cũ'))) return;
   const now = Date.now();
-  quiz = { id: id || now.toString(36) + Math.random().toString(36).slice(2, 7), mode, subject, title: title || `${MODES[mode]} ${subject}`, qs: sortByType(questions), ans: {}, flags: {}, checked: {}, startedAt: now, end: end || (minutes ? now + minutes * 60000 : 0), room: code || '' };
+  quiz = { id: id || now.toString(36) + Math.random().toString(36).slice(2, 7), mode, subject, title: title || `${MODES[mode]} ${subject}`, qs: sortByType(questions), ans: {}, flags: {}, checked: {}, startedAt: now, end: end || (minutes ? now + minutes * 60000 : 0), room: code || '', ranked, closeAt };
   saveDraft(); openQuiz();
 }
 const remaining = () => Math.max(0, Math.ceil((quiz.end - Date.now()) / 1000));
@@ -293,6 +311,74 @@ function sendRoomScore(code, data, retry) {
     if (!retry) toast(refused ? errorText(e) : 'Chưa gửi được điểm vào phòng, sẽ thử lại khi bạn mở lại web.');
   });
 }
+// Phòng xếp hạng: nhớ lại để lấy điểm khi phòng đóng, kể cả khi đã đóng web
+const rankedKey = () => 'eh_ranked_' + user.uid;
+const forgetRanked = code => ls.set(rankedKey(), ls.get(rankedKey(), []).filter(x => x.code !== code));
+function sendAnswers(code, ans) {
+  const key = 'eh_ans_' + user.uid;
+  const drop = () => ls.set(key, ls.get(key, []).filter(x => x.code !== code));
+  drop(); ls.set(key, [...ls.get(key, []), { code, ans }]);
+  return store.submitAnswers(code, ans).then(() => { drop(); return 'ok'; }).catch(e => {
+    console.error(e);
+    const refused = ['permission-denied', 'not-found', 'room/not-found'].includes(e?.code);
+    if (refused) drop();
+    return refused ? 'refused' : 'offline';
+  });
+}
+// Đáp án chưa có trong máy nên chưa chấm được: chỉ gửi câu đã chọn
+async function submitRanked(done, auto) {
+  const ans = Object.fromEntries(done.qs.flatMap((q, i) => answered(q, done.ans[i]) ? [[q.id, done.ans[i]]] : []));
+  forgetRanked(done.room);
+  ls.set(rankedKey(), [...ls.get(rankedKey(), []), { code: done.room, closeAt: done.closeAt, flags: done.qs.filter((q, i) => done.flags[i]).map(q => q.id) }]);
+  roomCode = done.room; page = 'result'; $('#app').classList.remove('exam-fullscreen');
+  const opens = new Date(done.closeAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  render(`<div class="panel"><span class="pill">${auto ? 'Hết giờ – tự động nộp' : 'Nộp bài'}</span><h2 style="margin-top:12px" id="sendState">Đang gửi bài...</h2><p>Điểm và đáp án mở sau khi hết giờ, khoảng ${opens}.</p><div class="row"><button data-act="nav" data-page="room">Về phòng</button></div></div>`);
+  const state = await sendAnswers(done.room, ans);
+  const el = $('#sendState');
+  if (el) el.textContent = state === 'ok' ? `Máy chủ đã nhận ${Object.keys(ans).length}/${done.qs.length} câu`
+    : state === 'refused' ? 'Máy chủ không nhận bài: đã quá giờ nộp hoặc bạn đã nộp rồi'
+    : 'Chưa gửi được. Mở lại web trước khi hết giờ để gửi lại';
+}
+// Sau khi phòng đóng: đọc đề, đáp án và câu mọi người đã chọn rồi chấm
+async function loadRanked(code) {
+  const who = user.uid;
+  const [room, paper, key, answers] = await Promise.all([store.getRoom(code), store.getSheet(code, 'paper'), store.getSheet(code, 'key'), store.getAnswers(code)]);
+  const qs = paper.map(q => ({ ...q, ...key[q.id] }));
+  const rows = new Map(answers.map(x => {
+    const v = qs.map(q => x.ans[q.id] ?? null);
+    const seconds = Math.max(0, Math.min(room.minutes * 60, Math.round((x.at - room.startAt) / 1000)));
+    return [x.uid, { ...grade(qs, v), seconds, v, at: x.at }];
+  }));
+  if (user?.uid !== who) return rows;
+  const id = 'room_' + code, mine = rows.get(who);
+  if (mine && !results.some(r => r.id === id)) {
+    const flags = ls.get(rankedKey(), []).find(x => x.code === code)?.flags || [];
+    const r = { id, ts: mine.at, mode: 'room', subject: room.subject, title: `Phòng ${code} · ${room.name}`, score: mine.score, correct: mine.correct, total: mine.total, seconds: mine.seconds, room: code, unlockAt: 0,
+      items: qs.map((q, i) => ({ q, v: mine.v[i], flag: flags.includes(q.id), seen: false, cause: '' })) };
+    results = [r, ...results].sort((a, b) => b.ts - a.ts);
+    persist(r);
+    toast('Phòng xếp hạng đã có điểm của bạn.');
+    if (page === 'home') home();
+    if (page === 'analysis') analysis();
+  }
+  forgetRanked(code);
+  return rows;
+}
+let finishing = false, finishAfter = 0;
+async function finishRanked() {
+  if (finishing || !user || $('#app').classList.contains('hidden') || Date.now() < finishAfter) return;
+  const due = ls.get(rankedKey(), []).filter(x => Date.now() >= x.closeAt);
+  if (!due.length) return;
+  finishing = true;
+  for (const x of due) {
+    try { await loadRanked(x.code); }
+    catch (e) {
+      console.error(e);
+      if (e?.code === 'room/not-found') forgetRanked(x.code); else finishAfter = Date.now() + 30000;
+    }
+  }
+  finishing = false;
+}
 async function submit(auto) {
   if (!quiz) return;
   const current = quiz.id;
@@ -302,6 +388,7 @@ async function submit(auto) {
   } else closeModal(false);
   if (!quiz || quiz.id !== current) return;
   const done = quiz; clearDraft();
+  if (done.ranked) return submitRanked(done, auto);
   const g = grade(done.qs, done.ans);
   const finished = done.end ? Math.min(Date.now(), done.end) : Date.now();
   const r = { id: done.id, ts: Date.now(), mode: done.mode, subject: done.subject, title: done.title, ...g, seconds: Math.max(0, Math.round((finished - done.startedAt) / 1000)), room: done.room, unlockAt: done.mode === 'room' ? done.end : 0,
@@ -314,18 +401,18 @@ async function submit(auto) {
 }
 function showResult(r, auto) {
   page = 'result'; $('#app').classList.remove('exam-fullscreen');
-  render(`<div class="panel"><span class="pill">${auto ? 'Hết giờ – đã tự động nộp' : 'Đã hoàn thành'}</span><h2 style="margin-top:12px">Kết quả: ${r.score.toFixed(2)}/10</h2><p>Đúng trọn vẹn <b>${r.correct}/${r.total}</b> câu • ${esc(r.subject)} • ${fmtTime(r.seconds)}</p>
+  render(`<div class="panel"><span class="pill">${auto ? 'Hết giờ – đã tự động nộp' : 'Đã hoàn thành'}</span><h2 style="margin-top:12px">Kết quả: ${r.score.toFixed(2)}/10</h2><p>${tally(r.items)}</p><p class="muted">${r.total} câu • ${esc(r.subject)} • ${fmtTime(r.seconds)}</p>
   <div class="row">${unlocked(r) ? `<button data-act="review" data-id="${r.id}">Xem đáp án và lời giải</button>` : '<span class="muted">Đáp án mở khi mọi người nộp xong hoặc hết giờ.</span>'}${r.room ? '<button data-act="nav" data-page="room">Bảng xếp hạng</button>' : ''}<button class="secondary" data-act="nav" data-page="mistakes">Sổ tay câu sai</button><button class="ghost" data-act="nav" data-page="analysis">Phân tích</button></div></div><div id="reviewArea"></div>`);
 }
 function review(id) {
   const r = results.find(x => x.id === id);
   if (!r || !unlocked(r)) return toast('Đáp án chưa mở.');
-  render(`<button class="ghost" data-act="nav" data-page="analysis">← Phân tích học tập</button><div class="panel" style="margin-top:12px"><h2>${esc(r.title)} · ${r.score.toFixed(2)}/10</h2>${r.items.map((it, i) => `<div class="subject" style="margin-bottom:10px"><span class="pill">${esc(it.q.chapter)}</span><div><b>Câu ${i + 1}. ${text(it.q.q)}</b></div>${figure(it.q)}${statementList(it.q)}<p>Bạn chọn: <b>${text(answerText(it.q, it.v))}</b></p><p>Đáp án đúng: <b>${text(answerText(it.q, it.q.a))}</b></p><p class="muted">${text(it.q.why)}</p></div>`).join('')}</div>`);
+  render(`<button class="ghost" data-act="nav" data-page="analysis">← Phân tích học tập</button><div class="panel" style="margin-top:12px"><h2>${esc(r.title)} · ${r.score.toFixed(2)}/10</h2><p>${tally(r.items)}</p>${r.items.map((it, i) => `<div class="subject" style="margin-bottom:10px"><span class="pill">${esc(it.q.chapter)}</span><div><b>Câu ${i + 1}. ${text(it.q.q)}</b></div>${figure(it.q)}${statementList(it.q)}<p>Bạn chọn: <b>${text(answerText(it.q, it.v))}</b></p><p>Đáp án đúng: <b>${text(answerText(it.q, it.q.a))}</b></p><p class="muted">${text(it.q.why)}</p></div>`).join('')}</div>`);
   page = 'result'; window.scrollTo(0, 0);
 }
 
 /* ---------- phòng luyện ---------- */
-function leaveRoom() { unwatch?.(); unwatch = null; roomCode = ''; roomData = null; roomMembers = []; }
+function leaveRoom() { unwatch?.(); unwatch = null; roomCode = ''; roomData = null; roomMembers = []; board = null; lobbyPhase = ''; }
 function roomPage() {
   unwatch?.(); unwatch = null;
   if (roomCode) {
@@ -337,45 +424,72 @@ function roomPage() {
   <div class="panel"><h2>Tạo phòng mới</h2><input id="roomName" class="field" maxlength="60" placeholder="Tên phòng, ví dụ: Ôn Toán tối nay">
   <label>Môn</label>${select('roomSubject', SUBJECTS, 'Toán', 'roomSubject')}
   <label>Đề</label>${select('roomSet', setOptions('Toán'), setsOf('Toán')[0] || '')}
+  ${isAdmin ? '<label class="check"><input type="checkbox" id="roomRanked" data-change="roomRanked"> Phòng xếp hạng: đề kín, điểm mở sau khi hết giờ</label>' : ''}
   <div class="row">${select('roomVisibility', [['private', 'Phòng riêng'], ['public', 'Phòng công khai']], 'private')}<button data-act="createRoom">Tạo phòng</button></div></div>
   <div class="panel"><h2>Tham gia phòng</h2><input id="joinCode" class="field" inputmode="numeric" placeholder="Nhập mã 6 số"><button class="secondary" data-act="joinRoom">Tham gia</button></div>
   <div class="panel"><h2>Phòng công khai đang chờ</h2><div id="publicRooms" class="muted">Đang tải...</div></div>`);
   store.publicRooms().then(list => {
     const el = $('#publicRooms'); if (!el) return;
-    el.innerHTML = list.length ? list.map(r => `<p class="between"><span><b>${esc(r.name)}</b> · ${esc(r.subject)} · ${esc(r.hostName)}</span><button class="secondary" data-act="joinPublic" data-code="${esc(r.code)}">Vào</button></p>`).join('') : 'Chưa có phòng nào.';
+    el.innerHTML = list.length ? list.map(r => `<p class="between"><span><b>${esc(r.name)}</b> · ${esc(r.subject)} · ${esc(r.hostName)}${r.ranked === true ? ' · <b>Xếp hạng</b>' : ''}</span><button class="secondary" data-act="joinPublic" data-code="${esc(r.code)}">Vào</button></p>`).join('') : 'Chưa có phòng nào.';
   }).catch(() => { const el = $('#publicRooms'); if (el) el.textContent = 'Không tải được danh sách.'; });
 }
 function lobby() {
   const r = roomData;
   if (!r) { leaveRoom(); toast('Phòng không còn nữa.'); return roomPage(); }
+  const ranked = r.ranked === true;
+  if (ranked && roomPhase(r) === 'over' && board?.code !== r.code) scoreRoom(r.code);
   const me = roomMembers.find(m => m.uid === user.uid);
   const mine = results.find(x => x.id === 'room_' + r.code);
-  const waiting = r.status === 'waiting';
-  const end = r.startAt + r.minutes * 60000;
-  const over = !waiting && Date.now() >= end;
-  lobbyOver = over;
-  const allDone = !waiting && roomMembers.length > 0 && roomMembers.every(m => m.done);
-  if (mine && !mine.unlocked && (over || allDone)) { mine.unlocked = true; persist(mine); }
-  const ranking = roomMembers.slice().sort((a, b) => (b.done - a.done) || (b.score || 0) - (a.score || 0) || (a.seconds || 0) - (b.seconds || 0));
+  const phase = lobbyPhase = roomPhase(r);
+  const waiting = phase === 'waiting', over = phase === 'over';
+  const allDone = !ranked && !waiting && roomMembers.length > 0 && roomMembers.every(m => m.done);
+  if (!ranked && mine && !mine.unlocked && (over || allDone)) { mine.unlocked = true; persist(mine); }
+  const sent = me?.done || (ranked && ls.get('eh_ans_' + user.uid, []).some(x => x.code === r.code));
+  const scores = ranked && over && board?.code === r.code ? board.rows : null;
+  const scoreOf = m => ranked ? scores?.get(m.uid) : m.done ? m : null;
+  const ranking = roomMembers.map(m => ({ m, s: scoreOf(m) })).sort((a, b) => (!!b.s - !!a.s) || (b.s?.score || 0) - (a.s?.score || 0) || (a.s?.seconds || 0) - (b.s?.seconds || 0));
+  const note = ({ m, s }) => {
+    if (!ranked) return over ? 'Chưa nộp' : 'Đang làm';
+    if (over) return scores ? 'Không nộp' : board?.failed ? 'Chưa đọc được điểm, đang thử lại...' : 'Đang chấm...';
+    return m.done ? 'Đã nộp' : phase === 'running' ? 'Đang làm' : 'Chưa nộp';
+  };
   let actions = '';
   if (waiting) actions = r.hostUid === user.uid ? '<button data-act="startRoom">Bắt đầu làm bài</button>' : '<span class="muted">Chờ chủ phòng bắt đầu...</span>';
-  else if (!over && !me?.done && !mine) actions = '<button data-act="enterRoomExam">Vào làm bài</button>';
+  else if (phase === 'running' && !sent && !mine) actions = '<button data-act="enterRoomExam">Vào làm bài</button>';
+  else if (ranked && !over) actions = `<span class="muted">${sent ? 'Bạn đã nộp. ' : ''}${phase === 'closing' ? 'Hết giờ, chờ khóa bài 1 phút.' : 'Điểm mở sau khi hết giờ.'}</span>`;
   if (mine && unlocked(mine)) actions += `<button data-act="review" data-id="${mine.id}">Xem đáp án</button>`;
-  render(`<h1>Phòng luyện</h1><div class="panel"><div class="between"><b>${esc(r.name)}</b><span class="pill">${waiting ? 'Đang chờ' : over || allDone ? 'Đã kết thúc' : 'Đang thi'}</span></div>
-  <p class="muted">${esc(r.subject)} • ${r.minutes} phút • Chủ phòng: ${esc(r.hostName)}</p><p>${esc(r.set || 'Đề trộn ngẫu nhiên từ ngân hàng')}</p><h2>Mã phòng: ${esc(r.code)}</h2>
+  render(`<h1>Phòng luyện</h1><div class="panel"><div class="between"><b>${esc(r.name)}</b><span class="pill">${waiting ? 'Đang chờ' : over || allDone ? 'Đã kết thúc' : phase === 'closing' ? 'Hết giờ' : 'Đang thi'}</span></div>
+  <p class="muted">${esc(r.subject)} • ${r.minutes} phút • Chủ phòng: ${esc(r.hostName)}</p><p>${ranked ? '<span class="pill">Phòng xếp hạng</span> ' : ''}${esc(r.set || 'Đề trộn ngẫu nhiên từ ngân hàng')}</p><h2>Mã phòng: ${esc(r.code)}</h2>
   <div class="row">${actions}<button class="secondary" data-act="copyCode">Sao chép mã</button><button class="ghost" data-act="exitRoom">Rời phòng</button></div></div>
-  <div class="panel"><h2>${waiting ? `Thành viên (${roomMembers.length})` : 'Bảng xếp hạng'}</h2><div class="table-wrap"><table><tr><th>#</th><th>Tên</th>${waiting ? '' : '<th>Điểm</th><th>Đúng</th><th>Thời gian</th>'}</tr>${ranking.map((m, i) => `<tr><td>${i + 1}</td><td>${esc(m.name)}</td>${waiting ? '' : m.done ? `<td><b>${Number(m.score).toFixed(2)}</b></td><td>${Number(m.correct)}/${Number(m.total)}</td><td>${fmtTime(Number(m.seconds))}</td>` : `<td colspan="3" class="muted">${over ? 'Chưa nộp' : 'Đang làm'}</td>`}</tr>`).join('')}</table></div></div>`);
+  <div class="panel"><h2>${waiting ? `Thành viên (${roomMembers.length})` : 'Bảng xếp hạng'}</h2><div class="table-wrap"><table><tr><th>#</th><th>Tên</th>${waiting ? '' : '<th>Điểm</th><th>Đúng</th><th>Thời gian</th>'}</tr>${ranking.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.m.name)}${ranked && x.m.uid === r.hostUid ? ' <span class="tag">(chủ phòng)</span>' : ''}</td>${waiting ? '' : x.s ? `<td><b>${Number(x.s.score).toFixed(2)}</b></td><td>${Number(x.s.correct)}/${Number(x.s.total)}</td><td>${fmtTime(Number(x.s.seconds))}</td>` : `<td colspan="3" class="muted">${note(x)}</td>`}</tr>`).join('')}</table></div></div>`);
+}
+async function scoreRoom(code) {
+  const current = board = { code };
+  const redraw = () => { if (page === 'room' && roomCode === code && roomData) lobby(); };
+  try { current.rows = await loadRanked(code); }
+  catch (e) {
+    console.error(e);
+    current.failed = true;
+    setTimeout(() => { if (board === current) { board = null; redraw(); } }, 5000);
+  }
+  redraw();
 }
 async function enterRoom(code) {
   try { await store.joinRoom(code); } catch (e) { return toast(errorText(e)); }
   roomCode = code; roomPage();
 }
 async function enterRoomExam() {
-  const r = roomData;
+  const r = roomData, ranked = r.ranked === true;
   if (quiz?.id === 'room_' + r.code) return openQuiz();
-  if (r.qids.some(id => !bank.find(q => q.id === id))) bank = await loadBank();
-  const questions = r.qids.map(id => bank.find(q => q.id === id)).filter(Boolean);
-  startQuiz({ mode: 'room', subject: r.subject, questions, id: 'room_' + r.code, roomCode: r.code, end: r.startAt + r.minutes * 60000, title: `Phòng ${r.code} · ${r.name}` });
+  if (roomPhase(r) !== 'running') return toast('Đã hết giờ.');
+  let questions;
+  if (ranked) {
+    try { questions = await store.getSheet(r.code, 'paper'); } catch (e) { return toast(errorText(e)); }
+  } else {
+    if (r.qids.some(id => !bank.find(q => q.id === id))) bank = await loadBank();
+    questions = r.qids.map(id => bank.find(q => q.id === id)).filter(Boolean);
+  }
+  startQuiz({ mode: 'room', subject: r.subject, questions, id: 'room_' + r.code, roomCode: r.code, end: r.startAt + r.minutes * 60000, title: `Phòng ${r.code} · ${r.name}`, ranked, closeAt: closeAt(r) });
 }
 
 /* ---------- phân tích ---------- */
@@ -410,14 +524,15 @@ function analysis() {
   render(`<h1>Phân tích học tập</h1><p class="muted">Cập nhật từ mọi bài đã nộp: luyện tập, thi thử, đề tự tạo và phòng luyện.</p>
   <div class="grid"><div class="stat"><span class="muted">Số bài đã làm</span><strong>${results.length}</strong></div><div class="stat"><span class="muted">Điểm trung bình</span><strong>${average(results)}</strong></div><div class="stat"><span class="muted">Tổng câu sai</span><strong>${mistakes().length}</strong></div></div>
   <div class="panel" style="margin-top:16px"><h2>Mạng nhện theo chương</h2><p class="tag">Mỗi câu chỉ tính lần làm đầu tiên.</p><div class="row">${SUBJECTS.map(s => `<button class="${s === radarSubject ? '' : 'secondary'}" data-act="radar" data-subject="${s}">${s}</button>`).join('')}</div>${radar(radarSubject)}</div>
-  <div class="panel"><h2>Nguyên nhân sai · ${esc(radarSubject)}</h2>${causes.length ? causes.map(([c, n]) => `<p class="between"><span>${c}</span><b>${n}</b></p>`).join('') : '<p class="muted">Chọn nguyên nhân trong Sổ tay câu sai để thống kê ở đây.</p>'}</div>
+  <div class="panel"><h2>Nguyên nhân sai · ${esc(radarSubject)}</h2>${causes.length ? causes.map(([c, n]) => `<button class="ghost cause-row" data-act="showCause" data-cause="${esc(c)}"><span>${esc(c)}</span><b>${n} câu ›</b></button>`).join('') : '<p class="muted">Chọn nguyên nhân trong Sổ tay câu sai để thống kê ở đây.</p>'}</div>
   <div class="panel"><h2>Kết quả theo môn</h2>${done.map(s => { const a = average(results.filter(r => r.subject === s)); return `<p class="between"><b>${s}</b><b>${a}/10</b></p><div class="progress"><i style="width:${a * 10}%"></i></div>`; }).join('') || '<p class="muted">Chưa có dữ liệu. Hãy làm bài đầu tiên.</p>'}</div>
   <div class="panel"><h2>Lịch sử làm bài</h2>${results.length ? `<div class="table-wrap"><table><tr><th>Bài</th><th>Điểm</th><th>Ngày</th><th></th></tr>${results.slice(0, 50).map(r => `<tr><td>${esc(r.title)}</td><td><b>${r.score.toFixed(2)}</b></td><td>${new Date(r.ts).toLocaleString('vi-VN')}</td><td>${unlocked(r) ? `<button class="ghost" data-act="review" data-id="${r.id}">Xem lại</button>` : ''}</td></tr>`).join('')}</table></div>` : '<p class="muted">Chưa có bài nào.</p>'}</div>`);
 }
 function mistakesPage() {
-  const list = mistakes().filter(x => mistakeFilter === 'all' || x.it.q.subject === mistakeFilter);
+  const list = mistakes().filter(x => (mistakeFilter === 'all' || x.it.q.subject === mistakeFilter) && (!causeFilter || x.cause === causeFilter));
   render(`<h1>Sổ tay câu sai</h1><p class="muted">Các câu chưa đúng được lưu lại để ôn tập.</p><div class="panel"><label>Lọc theo môn</label>${select('mFilter', [['all', 'Tất cả môn'], ...SUBJECTS.map(s => [s, s])], mistakeFilter, 'mFilter')}
-  ${list.slice(0, 100).map(({ r, it, i, cause }) => `<div class="subject" style="margin-bottom:10px"><span class="pill">${esc(it.q.subject)} • ${esc(it.q.chapter)}</span><div><b>${text(it.q.q)}</b></div>${figure(it.q)}${statementList(it.q)}<p class="muted">Bạn chọn: ${text(answerText(it.q, it.v))}</p><p>Đáp án đúng: <b>${text(answerText(it.q, it.q.a))}</b></p><p class="muted">${text(it.q.why)}</p><label>Nguyên nhân em tự xác định</label>${select(`cause-${r.id}-${i}`, CAUSES, cause || CAUSES[0]).replace('<select', `<select data-change="cause" data-id="${r.id}" data-i="${i}"`)}</div>`).join('') || '<p class="muted">Chưa có câu sai.</p>'}</div>`);
+  ${causeFilter ? `<p class="between"><span>Nguyên nhân: <b>${esc(causeFilter)}</b></span><button class="secondary" data-act="clearCause">Bỏ lọc</button></p>` : ''}
+  ${list.slice(0, 100).map(({ r, it, i, cause }) => `<div class="subject" style="margin-bottom:10px"><span class="pill">${esc(it.q.subject)} • ${esc(it.q.chapter)}</span><div><b>${text(it.q.q)}</b></div>${figure(it.q)}${statementList(it.q)}<p class="muted">Bạn chọn: ${text(answerText(it.q, it.v))}</p><p>Đáp án đúng: <b>${text(answerText(it.q, it.q.a))}</b></p><p class="muted">${text(it.q.why)}</p><label>Nguyên nhân em tự xác định</label>${select(`cause-${r.id}-${i}`, CAUSES, cause || CAUSES[0]).replace('<select', `<select data-change="cause" data-id="${r.id}" data-i="${i}"`)}</div>`).join('') || `<p class="muted">${causeFilter ? 'Không có câu nào thuộc loại này.' : 'Chưa có câu sai.'}</p>`}</div>`);
 }
 function profile() {
   render(`<h1>Tài khoản</h1><div class="panel"><h2>Thông tin</h2><p><b>Tên:</b> ${esc(user.name)}</p><p><b>Mã số:</b> ${memberNo ? Number(memberNo) : memberNo === 0 ? '<span class="muted">Chưa cấp được, hãy tải lại trang</span>' : '<span class="muted">Đang cấp...</span>'}</p><p><b>Email:</b> ${esc(user.email)}</p><p><b>Vai trò:</b> ${isAdmin ? 'Quản trị' : 'Học sinh'}</p><p><b>UID (để cấp quyền quản trị):</b> <code>${esc(user.uid)}</code></p><p class="muted">${store.demo ? 'Chế độ thử: dữ liệu chỉ lưu trên trình duyệt này.' : 'Tiến độ được lưu theo tài khoản, đăng nhập máy khác vẫn còn.'}</p></div>`);
@@ -445,45 +560,58 @@ d) Ý thứ tư | S
 Đáp án: 6`;
 function admin() {
   if (!isAdmin) return go('home');
-  const list = bank.filter(q => adminFilter === 'all' || q.subject === adminFilter).sort((a, b) => !!a.builtin - !!b.builtin);
+  editId = '';
+  const list = [...secretBank.map(q => ({ ...q, secret: true })), ...bank].filter(q => adminFilter === 'all' || q.subject === adminFilter).sort((a, b) => !!a.builtin - !!b.builtin);
   render(`<h1>Quản trị</h1><p class="muted">Dán đề theo mẫu, xem trước rồi lưu. Công thức đặt giữa hai dấu $.</p>
   <div class="panel"><h2 id="adminTitle">Nhập đề</h2><textarea id="source" class="field" data-input="source" placeholder="${esc(TEMPLATE)}"></textarea>
   <div class="row"><label class="tag">Hoặc chọn file .txt: <input type="file" accept=".txt,text/plain" data-change="file"></label></div>
+  <label class="check"><input type="checkbox" id="secretBox" data-change="secretBox"> Đề kín cho phòng xếp hạng (cần dòng "Đề: tên đề")</label>
   <div class="row" style="margin-top:10px"><button data-act="preview">Xem trước</button><button class="ghost" data-act="template">Chèn mẫu</button></div><div id="preview"></div></div>
   <div class="panel"><h2>Câu hỏi đã có (${list.length})</h2>${select('aFilter', [['all', 'Tất cả môn'], ...SUBJECTS.map(s => [s, s])], adminFilter, 'aFilter')}
-  ${list.slice(0, 200).map(q => `<div class="error-group"><span class="pill">${esc(q.subject)} • ${esc(q.chapter)}</span><div>${text(q.q)}</div>${figure(q)}<div class="row">${q.builtin ? '<span class="tag">Đề kèm sẵn trong web (sửa ở js/exams.js)</span>' : `<button class="secondary" data-act="edit" data-id="${esc(q.id)}">Sửa</button><button class="ghost" data-act="remove" data-id="${esc(q.id)}">Xóa</button>`}</div></div>`).join('')}</div>`);
+  ${list.slice(0, 200).map(q => `<div class="error-group"><span class="pill">${esc(q.subject)} • ${esc(q.chapter)}</span>${q.secret ? ` <span class="pill">Đề kín · ${esc(q.set)}</span>` : ''}<div>${text(q.q)}</div>${figure(q)}<div class="row">${q.builtin ? '<span class="tag">Đề kèm sẵn trong web (sửa ở js/exams.js)</span>' : `<button class="secondary" data-act="edit" data-id="${esc(q.id)}">Sửa</button><button class="ghost" data-act="remove" data-id="${esc(q.id)}">Xóa</button>`}</div></div>`).join('')}</div>`);
 }
 const keyOf = q => JSON.stringify([q.subject, q.q, q.o || q.statements || q.a]);
 function preview() {
   const out = parse($('#source').value);
-  const known = new Set(bank.filter(q => q.id !== editId).map(keyOf));
+  const secret = $('#secretBox').checked;
+  const known = new Set((secret ? secretBank : bank).filter(q => q.id !== editId).map(keyOf));
   parsed = out.questions.filter(q => { const k = keyOf(q); if (known.has(k)) return false; known.add(k); return true; });
   const skipped = out.questions.length - parsed.length;
   if (editId && parsed.length > 1) out.errors.push('Đang sửa một câu, chỉ để lại một câu trong ô.');
+  if (secret && parsed.some(q => !q.set)) out.errors.push('Đề kín cần dòng "Đề: tên đề" để chọn khi tạo phòng.');
+  const elsewhere = new Set((secret ? bank : secretBank).map(keyOf));
+  const shared = parsed.filter(q => elsewhere.has(keyOf(q))).length;
   const el = $('#preview');
-  el.innerHTML = `${out.errors.map(e => `<p class="error-text">${esc(e)}</p>`).join('')}${skipped ? `<p class="muted">Bỏ qua ${skipped} câu trùng.</p>` : ''}
+  el.innerHTML = `${out.errors.map(e => `<p class="error-text">${esc(e)}</p>`).join('')}${skipped ? `<p class="muted">Bỏ qua ${skipped} câu trùng.</p>` : ''}${shared ? `<p class="error-text">Chú ý: ${shared} câu ${secret ? 'đã có trong ngân hàng công khai, học sinh có thể đã thấy' : 'đang nằm trong đề kín, lưu ở đây thì học sinh sẽ thấy'}.</p>` : ''}
   ${parsed.map((q, i) => `<div class="error-group"><span class="pill">${esc(q.subject)} • ${esc(q.chapter)}</span><div><b>${i + 1}. ${text(q.q)}</b></div>${figure(q)}${q.type === 'mc' ? q.o.map((o, j) => `<div>${'ABCD'[j]}. ${text(o)}</div>`).join('') : statementList(q)}<p>Đáp án: <b>${text(answerText(q, q.a))}</b></p></div>`).join('')}
-  ${!out.errors.length && parsed.length ? `<button data-act="saveQuestions">${editId ? 'Lưu thay đổi' : `Lưu ${parsed.length} câu`}</button>` : out.errors.length ? '<p>Sửa các lỗi trên rồi bấm Xem trước lại.</p>' : '<p class="muted">Không có câu mới.</p>'}`;
+  ${!out.errors.length && parsed.length ? `<button data-act="saveQuestions">${editId ? 'Lưu thay đổi' : `Lưu ${parsed.length} câu${secret ? ' vào đề kín' : ''}`}</button>` : out.errors.length ? '<p>Sửa các lỗi trên rồi bấm Xem trước lại.</p>' : '<p class="muted">Không có câu mới.</p>'}`;
   typeset(el);
 }
 async function saveQuestions() {
   if (!parsed.length) return;
   const items = parsed; parsed = [];
+  const secret = $('#secretBox').checked;
   try {
-    if (editId) await store.updateQuestion(editId, items[0]); else await store.addQuestions(items);
-    bank = await loadBank();
-    toast('Đã lưu.'); editId = ''; admin();
-  } catch (e) { parsed = items; toast(errorText(e)); }
+    if (editId) await (secret ? store.updateSecret(editId, items[0]) : store.updateQuestion(editId, items[0]));
+    else await (secret ? store.addSecret(items) : store.addQuestions(items));
+    bank = await loadBank(); secretBank = await loadSecret();
+    toast('Đã lưu.'); admin();
+  } catch (e) { parsed = items; toast(secret && e?.code === 'permission-denied' ? 'Chưa lưu được đề kín: cần dán luật Firestore mới vào Firebase.' : errorText(e)); }
 }
 
 /* ---------- sự kiện ---------- */
-const practicePool = (subject, chapter, level) => bank.filter(q => q.subject === subject && (!chapter || q.chapter === chapter) && (!level || q.level === level));
+const practicePool = (subject, chapter, level, type) => bank.filter(q => q.subject === subject && (!chapter || q.chapter === chapter) && (!level || q.level === level) && (!type || q.type === type));
+function fillRoomSets() {
+  $('#roomSet').innerHTML = roomSetOptions($('#roomSubject').value, $('#roomRanked')?.checked).map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join('');
+}
 const actions = {
   theme() { document.body.classList.toggle('dark'); ls.set('eh_dark', document.body.classList.contains('dark')); },
   logout() { store.logout(); },
   yes() { closeModal(true); },
   no() { closeModal(false); },
-  nav: d => go(d.page),
+  nav: d => { causeFilter = ''; go(d.page); },
+  showCause: d => { mistakeFilter = radarSubject; causeFilter = d.cause; go('mistakes'); },
+  clearCause() { causeFilter = ''; mistakesPage(); },
   switchAuth: d => showAuth(d.to),
   async reset() {
     const email = $('#email').value.trim();
@@ -496,7 +624,12 @@ const actions = {
   async resend() { try { await store.resend(); toast('Đã gửi lại thư.'); } catch (e) { toast(errorText(e)); } },
   startPractice() {
     const subject = $('#pSubject').value;
-    const pool = practicePool(subject, $('#pChapter').value, $('#pLevel').value);
+    let pool = practicePool(subject, $('#pChapter').value, $('#pLevel').value, $('#pType').value);
+    if ($('#pFresh').checked && pool.length) {
+      const done = new Set(results.flatMap(r => r.items.filter(it => attempted(r, it)).map(it => it.q.id)));
+      pool = pool.filter(q => !done.has(q.id));
+      if (!pool.length) return toast('Bạn đã làm hết các câu này. Bỏ tích "chưa từng làm" để luyện lại.');
+    }
     startQuiz({ mode: 'practice', subject, questions: shuffle(pool).slice(0, Math.max(1, Number($('#pCount').value) || 10)) });
   },
   drill: d => startQuiz({ mode: 'practice', subject: d.subject, questions: shuffle(practicePool(d.subject, d.chapter)).slice(0, 10) }),
@@ -536,13 +669,23 @@ const actions = {
   submit: () => submit(false),
   review: d => review(d.id),
   async createRoom() {
-    const subject = $('#roomSubject').value;
-    try { roomCode = await store.createRoom({ name: $('#roomName').value.trim() || 'Phòng luyện', subject, set: $('#roomSet').value, visibility: $('#roomVisibility').value, minutes: FORMAT[subject].minutes }); roomPage(); }
+    const subject = $('#roomSubject').value, set = $('#roomSet').value;
+    const data = { name: $('#roomName').value.trim() || 'Phòng luyện', subject, set, visibility: $('#roomVisibility').value, minutes: FORMAT[subject].minutes };
+    let sheet = null;
+    if ($('#roomRanked')?.checked) {
+      const qs = sortByType(secretBank.filter(q => q.subject === subject && q.set === set));
+      if (!set || !qs.length) return toast('Chưa có đề kín cho môn này. Vào Quản trị nhập đề và tích "Đề kín".');
+      data.ranked = true;
+      sheet = { paper: qs.map(({ a, why, ...q }) => q), key: Object.fromEntries(qs.map(q => [q.id, { a: q.a, why: q.why || '' }])) };
+    }
+    try { roomCode = await store.createRoom(data, sheet); roomPage(); }
     catch (e) { toast(errorText(e)); }
   },
   joinRoom() { const c = $('#joinCode').value.trim(); if (!/^\d{6}$/.test(c)) return toast('Mã phòng gồm 6 chữ số.'); enterRoom(c); },
   joinPublic: d => enterRoom(d.code),
   async startRoom() {
+    // Phòng xếp hạng đã chốt đề từ lúc tạo
+    if (roomData.ranked === true) return store.startRoom(roomData.code, []).catch(e => toast(errorText(e)));
     bank = await loadBank();
     const qs = examQuestions(roomData.subject, roomData.set);
     if (!qs.length) return toast('Chưa có câu hỏi cho môn này.');
@@ -557,20 +700,27 @@ const actions = {
   saveQuestions,
   edit(d) {
     editId = d.id;
-    $('#source').value = serialize(bank.find(q => q.id === d.id));
+    const hidden = secretBank.find(q => q.id === d.id);
+    $('#source').value = serialize(hidden || bank.find(q => q.id === d.id));
+    $('#secretBox').checked = !!hidden; $('#secretBox').disabled = true; // không chuyển qua lại giữa hai kho khi đang sửa
     $('#adminTitle').textContent = 'Sửa câu hỏi';
     $('#preview').innerHTML = ''; $('#source').scrollIntoView({ behavior: 'smooth' });
   },
   async remove(d) {
     if (!(await ask('Xóa câu hỏi này?', 'Xóa'))) return;
-    try { await store.deleteQuestion(d.id); bank = await loadBank(); admin(); } catch (e) { toast(errorText(e)); }
+    try {
+      await (secretBank.some(q => q.id === d.id) ? store.deleteSecret(d.id) : store.deleteQuestion(d.id));
+      bank = await loadBank(); secretBank = await loadSecret(); admin();
+    } catch (e) { toast(errorText(e)); }
   }
 };
 const changes = {
   pSubject: el => practice(el.value),
   eSubject: el => exam(el.value),
   eSet: el => exam($('#eSubject').value, el.value),
-  roomSubject: el => { $('#roomSet').innerHTML = setOptions(el.value).map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join(''); },
+  roomSubject: fillRoomSets,
+  roomRanked: fillRoomSets,
+  secretBox: () => { parsed = []; $('#preview').innerHTML = ''; },
   mc: el => { const i = Number(el.dataset.i); setAnswer(i, Number(el.dataset.j)); redrawCard(i); },
   mFilter: el => { mistakeFilter = el.value; mistakesPage(); },
   aFilter: el => { adminFilter = el.value; admin(); },
@@ -585,7 +735,8 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('submit', e => { e.preventDefault(); submitAuth(e.target.dataset.submit); });
 setInterval(() => {
-  if (user && page === 'room' && !lobbyOver && roomData?.status === 'running' && Date.now() >= roomData.startAt + roomData.minutes * 60000) lobby();
+  if (user && page === 'room' && roomData?.status === 'running' && roomPhase(roomData) !== lobbyPhase) lobby();
+  finishRanked();
   if (!user || !quiz?.end) return;
   const clock = $('#clock'); if (clock) clock.textContent = fmtTime(remaining());
   if (Date.now() >= quiz.end) submit(true);

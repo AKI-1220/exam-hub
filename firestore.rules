@@ -5,6 +5,15 @@ service cloud.firestore {
     function me(uid) { return ok() && request.auth.uid == uid; }
     function admin() { return ok() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
 
+    function roomNow(code) { return get(/databases/$(database)/documents/rooms/$(code)).data; }
+    function roomAfter(code) { return getAfter(/databases/$(database)/documents/rooms/$(code)).data; }
+    function isMember(code) { return ok() && exists(/databases/$(database)/documents/rooms/$(code)/members/$(request.auth.uid)); }
+    function isRanked(code) { return roomNow(code).get('ranked', false) == true; }
+    // Phòng xếp hạng: hạn nộp là hết giờ làm bài thêm 1 phút (khớp với GRACE trong js/store.js)
+    function closeAt(r) { return r.startAt + duration.value(r.minutes + 1, 'm'); }
+    function inTime(code) { return roomNow(code).status == 'running' && request.time <= closeAt(roomNow(code)); }
+    function isOver(code) { return roomNow(code).status == 'running' && request.time > closeAt(roomNow(code)); }
+
     // Quản trị viên chỉ được thêm bằng tay trong Firebase Console
     match /admins/{uid} {
       allow get: if me(uid);
@@ -41,10 +50,16 @@ service cloud.firestore {
       allow read: if ok();
       allow write: if admin();
     }
+    // Đề kín cho phòng xếp hạng: học sinh không đọc được
+    match /secret/{id} {
+      allow read, write: if admin();
+    }
     match /rooms/{code} {
       allow get: if ok();
       allow list: if ok() && resource.data.visibility == 'public';
-      allow create: if ok() && request.resource.data.hostUid == request.auth.uid;
+      // Chỉ quản trị tạo được phòng xếp hạng
+      allow create: if ok() && request.resource.data.hostUid == request.auth.uid
+        && (request.resource.data.get('ranked', false) == false || admin());
       // Chủ phòng chỉ được bấm bắt đầu khi phòng đang chờ: không sửa gì khác, không xóa phòng
       allow update: if ok() && resource.data.hostUid == request.auth.uid
         && resource.data.status == 'waiting'
@@ -62,16 +77,40 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['name', 'done'])
           && request.resource.data.name is string
           && request.resource.data.done == false;
-        // Mỗi người chỉ nộp một lần, khi phòng đã bắt đầu, điểm từ 0 đến 10
-        allow update: if me(uid) && resource.data.done == false
-          && get(/databases/$(database)/documents/rooms/$(code)).data.status == 'running'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'score', 'correct', 'total', 'seconds'])
-          && request.resource.data.done == true
-          && request.resource.data.score is number
-          && request.resource.data.score >= 0 && request.resource.data.score <= 10
-          && request.resource.data.correct is int && request.resource.data.total is int
-          && request.resource.data.correct >= 0 && request.resource.data.correct <= request.resource.data.total
-          && request.resource.data.seconds is int && request.resource.data.seconds >= 0;
+        // Mỗi người chỉ nộp một lần, khi phòng đã bắt đầu.
+        // Phòng thường: gửi điểm từ 0 đến 10. Phòng xếp hạng: không được gửi điểm, chỉ đánh dấu đã nộp.
+        allow update: if me(uid) && resource.data.done == false && request.resource.data.done == true
+          && ((!isRanked(code)
+              && roomNow(code).status == 'running'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'score', 'correct', 'total', 'seconds'])
+              && request.resource.data.score is number
+              && request.resource.data.score >= 0 && request.resource.data.score <= 10
+              && request.resource.data.correct is int && request.resource.data.total is int
+              && request.resource.data.correct >= 0 && request.resource.data.correct <= request.resource.data.total
+              && request.resource.data.seconds is int && request.resource.data.seconds >= 0)
+            || (isRanked(code) && inTime(code)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done'])));
+      }
+
+      // Đề của phòng xếp hạng: ghi một lần lúc tạo phòng, không sửa được
+      match /sheet/{part} {
+        allow create: if admin() && (part == 'paper' || part == 'key')
+          && roomAfter(code).hostUid == request.auth.uid
+          && roomAfter(code).get('ranked', false) == true;
+        // paper: đề không có đáp án, mở khi bắt đầu. key: đáp án, chỉ mở sau khi phòng đóng
+        allow get: if admin()
+          || (part == 'paper' && isMember(code) && roomNow(code).status == 'running')
+          || (part == 'key' && isMember(code) && isOver(code));
+      }
+
+      // Câu đã chọn: gửi một lần, trước hạn, giờ do máy chủ ghi
+      match /answers/{uid} {
+        allow create: if me(uid) && isMember(code) && isRanked(code) && inTime(code)
+          && request.resource.data.keys().hasOnly(['ans', 'at'])
+          && request.resource.data.ans is map
+          && request.resource.data.at == request.time;
+        allow get: if me(uid) || admin() || (isMember(code) && isOver(code));
+        allow list: if admin() || (isMember(code) && isOver(code));
       }
     }
   }

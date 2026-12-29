@@ -37,6 +37,13 @@ Xem mẫu trong `mau-de.txt`. Dòng `Môn:`, `Chương:`, `Mức độ:` áp d�
   - Lịch sử: Chiến tranh lạnh · ASEAN · Cách mạng, kháng chiến · Đổi mới · Đối ngoại · Hồ Chí Minh
 - Công thức: đặt giữa hai dấu `$`, ví dụ `$x^2$`
 
+## 5. Phòng xếp hạng (chỉ quản trị tạo được)
+1. Vào **Quản trị**, dán đề có dòng `Đề: tên đề`, tích **Đề kín cho phòng xếp hạng** rồi lưu. Học sinh không đọc được đề này.
+2. Vào **Phòng luyện**, tích **Phòng xếp hạng**, chọn đề kín, tạo phòng. Người thi vào phòng trước khi bấm bắt đầu.
+3. Người thi chỉ gửi câu đã chọn. Hết giờ thêm 1 phút thì phòng đóng, đáp án mới mở và điểm mới được chấm.
+
+Cần dán bản `firestore.rules` mới nhất. Người thi xong sẽ biết đáp án, nên mỗi lần thi xếp hạng dùng một đề mới. Đề nằm trong `js/exams.js` là công khai, không dùng làm đề kín được.
+
 ## Giới hạn cần biết
-- Đáp án được tải về trình duyệt để chấm, người rành kỹ thuật có thể xem được hoặc tự sửa điểm. Phù hợp để tự ôn, chưa phù hợp thi xếp hạng nghiêm túc.
+- Ở luyện tập, thi thử và phòng thường, đáp án được tải về trình duyệt để chấm, người rành kỹ thuật có thể xem được hoặc tự sửa điểm. Muốn thi nghiêm túc hơn thì dùng phòng xếp hạng.
 - Hình phải là file có sẵn trong repo hoặc link ảnh, trang Quản trị chưa tải ảnh lên được.
