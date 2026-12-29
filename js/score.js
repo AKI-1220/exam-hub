@@ -28,6 +28,12 @@ export function maxPoints(q) {
 export function normalize(v) {
   return String(v ?? '').trim().toLowerCase().replace(/\s+/g, '').replace(/,/g, '.').replace(/−/g, '-');
 }
+// Bài làm người khác gửi lên có thể sai kiểu: chỉ nhận đúng kiểu của câu, còn lại coi như bỏ trống
+export function clean(q, v) {
+  if (q.type === 'mc') return Number.isInteger(v) && v >= 0 && v <= 3 ? v : null;
+  if (q.type === 'tf') return Array.isArray(v) ? [0, 1, 2, 3].map(j => typeof v[j] === 'boolean' ? v[j] : null) : null;
+  return typeof v === 'string' && v.length <= 100 ? v : null;
+}
 export function answered(q, v) {
   if (q.type === 'tf') return Array.isArray(v) && v.some(x => x === true || x === false);
   return v !== undefined && v !== null && v !== '';

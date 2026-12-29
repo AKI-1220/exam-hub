@@ -14,6 +14,13 @@ const fail = code => { throw Object.assign(new Error(code), { code }); };
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const newCode = () => String(Math.floor(100000 + Math.random() * 900000));
 
+// Mã phòng luôn là 6 chữ số. Dữ liệu phòng do người khác ghi nên ép về đúng kiểu trước khi dùng.
+export const isCode = c => /^\d{6}$/.test(c);
+const tidyRoom = (code, r) => ({ ...r, code, name: String(r.name ?? ''), subject: String(r.subject ?? ''), set: String(r.set ?? ''), hostName: String(r.hostName ?? ''), minutes: Number(r.minutes) || 0, qids: Array.isArray(r.qids) ? r.qids : [] });
+const shortName = s => Array.from(s).slice(0, 60).join('');
+// Ngân hàng: câu hỏi và đáp án lưu ở hai nơi
+const splitKey = ({ id, a, why, ...q }) => ({ q, key: { a, why: why || '' } });
+
 // Phòng xếp hạng: hết giờ làm bài vẫn nhận bài thêm 1 phút cho mạng chậm, sau đó mới mở đáp án.
 // Đổi số này thì đổi cả closeAt() trong firestore.rules.
 export const GRACE = 60000;
@@ -33,7 +40,7 @@ function localStore() {
   };
   const rooms = () => ls.get('eh_rooms', {});
   const editRoom = (code, fn) => { const all = rooms(); if (!all[code]) fail('room/not-found'); fn(all[code]); ls.set('eh_rooms', all); };
-  const publicInfo = ({ sheet, answers, members, ...info }) => info;
+  const publicInfo = ({ sheet, answers, members, ...info }) => tidyRoom(info.code, info);
   const closed = r => r.status === 'running' && Date.now() > r.startAt + r.minutes * 60000 + GRACE;
   const roomFor = (code, open) => {
     const r = rooms()[code];
@@ -60,16 +67,36 @@ function localStore() {
       ls.set(key, [r, ...ls.get(key, []).filter(x => x.id !== r.id)].sort((a, b) => b.ts - a.ts));
     },
     async getQuestions() { return ls.get('eh_questions', []); },
-    async addQuestions(list) { ls.set('eh_questions', [...ls.get('eh_questions', []), ...list.map(q => ({ ...q, id: newId() }))]); },
-    async updateQuestion(id, q) { ls.set('eh_questions', ls.get('eh_questions', []).map(x => x.id === id ? { ...q, id } : x)); },
-    async deleteQuestion(id) { ls.set('eh_questions', ls.get('eh_questions', []).filter(x => x.id !== id)); },
+    async addQuestions(list) {
+      const keys = ls.get('eh_keys', {});
+      const items = list.map(x => { const id = newId(), { q, key } = splitKey(x); keys[id] = key; return { ...q, id }; });
+      ls.set('eh_keys', keys); ls.set('eh_questions', [...ls.get('eh_questions', []), ...items]);
+    },
+    async updateQuestion(id, x) {
+      const { q, key } = splitKey(x);
+      ls.set('eh_keys', { ...ls.get('eh_keys', {}), [id]: key });
+      ls.set('eh_questions', ls.get('eh_questions', []).map(y => y.id === id ? { ...q, id } : y));
+    },
+    async sealQuestions(list) { for (const x of list) await this.updateQuestion(x.id, x); },
+    async deleteQuestion(id) {
+      const { [id]: gone, ...keys } = ls.get('eh_keys', {});
+      ls.set('eh_keys', keys); ls.set('eh_questions', ls.get('eh_questions', []).filter(x => x.id !== id));
+    },
+    async getKey(id) { return ls.get('eh_keys', {})[id]; },
+    // Gửi câu đã chọn rồi mới lấy được đáp án của đúng những câu đó
+    async reveal(items) {
+      const name = 'eh_done_' + me().uid, done = ls.get(name, {}), keys = ls.get('eh_keys', {});
+      items.forEach(x => { done[x.id] = { v: x.v, at: Date.now() }; });
+      ls.set(name, done);
+      return Object.fromEntries(items.flatMap(x => keys[x.id] ? [[x.id, keys[x.id]]] : []));
+    },
     async getSecret() { return ls.get('eh_secret', []); },
     async addSecret(list) { ls.set('eh_secret', [...ls.get('eh_secret', []), ...list.map(q => ({ ...q, id: newId() }))]); },
     async updateSecret(id, q) { ls.set('eh_secret', ls.get('eh_secret', []).map(x => x.id === id ? { ...q, id } : x)); },
     async deleteSecret(id) { ls.set('eh_secret', ls.get('eh_secret', []).filter(x => x.id !== id)); },
     async createRoom(data, sheet) {
       const code = newCode(), all = rooms(), u = me();
-      all[code] = { ...data, code, hostUid: u.uid, hostName: u.name, status: 'waiting', qids: [], startAt: 0, members: { [u.uid]: { name: u.name, done: false } }, sheet, answers: {} };
+      all[code] = { ...data, code, hostUid: u.uid, hostName: shortName(u.name), status: 'waiting', qids: [], startAt: 0, members: { [u.uid]: { name: shortName(u.name), done: false } }, sheet, answers: {} };
       ls.set('eh_rooms', all);
       return code;
     },
@@ -78,7 +105,7 @@ function localStore() {
       editRoom(code, r => {
         if (r.members[u.uid]) return;
         if (r.status !== 'waiting') fail('room/started');
-        r.members[u.uid] = { name: u.name, done: false };
+        r.members[u.uid] = { name: shortName(u.name), done: false };
       });
     },
     watchRoom(code, fn) {
@@ -95,7 +122,7 @@ function localStore() {
     },
     async startRoom(code, qids) { editRoom(code, r => Object.assign(r, { status: 'running', qids, startAt: Date.now() })); },
     async submitRoom(code, data) { const u = me(); editRoom(code, r => Object.assign(r.members[u.uid], data, { done: true })); },
-    async publicRooms() { return Object.values(rooms()).filter(r => r.visibility === 'public' && r.status === 'waiting').map(publicInfo); },
+    async publicRooms() { return Object.values(rooms()).filter(r => isCode(r.code) && r.visibility === 'public' && r.status === 'waiting').map(publicInfo); },
     async getRoom(code) { const r = rooms()[code]; if (!r) fail('room/not-found'); return publicInfo(r); },
     async getSheet(code, part) { return roomFor(code, r => part === 'paper' ? r.status === 'running' : closed(r)).sheet[part]; },
     async submitAnswers(code, ans) {
@@ -118,7 +145,7 @@ async function firebaseStore(config) {
   let listener = () => {};
   const toUser = u => u && { uid: u.uid, email: u.email, name: u.displayName || u.email.split('@')[0], verified: u.emailVerified };
   const uid = () => auth.currentUser.uid;
-  const myName = () => toUser(auth.currentUser).name;
+  const myName = () => shortName(toUser(auth.currentUser).name);
   const room = code => F.doc(db, 'rooms', code);
   const member = code => F.doc(db, 'rooms', code, 'members', uid());
   const list = snap => snap.docs.map(d => ({ ...d.data(), id: d.id }));
@@ -129,7 +156,20 @@ async function firebaseStore(config) {
       await batch.commit();
     }
   };
-  const roomInfo = (code, d) => ({ ...d, code, startAt: d.startAt ? d.startAt.toMillis() : 0 });
+  const roomInfo = (code, d) => tidyRoom(code, { ...d, startAt: d.startAt ? d.startAt.toMillis() : 0 });
+  // Câu hỏi ghi vào questions/, đáp án vào keys/ trong cùng một lần
+  const putQuestions = async items => {
+    for (let i = 0; i < items.length; i += 200) {
+      const batch = F.writeBatch(db);
+      for (const item of items.slice(i, i + 200)) {
+        const ref = item.id ? F.doc(db, 'questions', item.id) : F.doc(F.collection(db, 'questions'));
+        const { q, key } = splitKey(item);
+        batch.set(ref, q);
+        batch.set(F.doc(db, 'keys', item.id || ref.id), key);
+      }
+      await batch.commit();
+    }
+  };
   return {
     demo: false,
     onAuth(fn) { listener = fn; Au.onAuthStateChanged(auth, u => fn(toUser(u))); },
@@ -177,9 +217,26 @@ async function firebaseStore(config) {
     },
     saveResult: r => F.setDoc(F.doc(db, 'users', uid(), 'results', r.id), { ts: r.ts, data: JSON.stringify(r) }),
     async getQuestions() { return list(await F.getDocs(F.collection(db, 'questions'))); },
-    addQuestions: items => addAll('questions', items),
-    updateQuestion: (id, q) => F.setDoc(F.doc(db, 'questions', id), q),
-    deleteQuestion: id => F.deleteDoc(F.doc(db, 'questions', id)),
+    addQuestions: putQuestions,
+    updateQuestion: (id, q) => putQuestions([{ ...q, id }]),
+    sealQuestions: putQuestions,
+    deleteQuestion(id) {
+      const batch = F.writeBatch(db);
+      batch.delete(F.doc(db, 'questions', id));
+      batch.delete(F.doc(db, 'keys', id));
+      return batch.commit();
+    },
+    async getKey(id) { return (await F.getDoc(F.doc(db, 'keys', id))).data(); },
+    // Máy chủ chỉ cho đọc đáp án của câu đã gửi bài: ghi câu đã chọn trước, rồi mới đọc
+    async reveal(items) {
+      for (let i = 0; i < items.length; i += 400) {
+        const batch = F.writeBatch(db);
+        items.slice(i, i + 400).forEach(x => batch.set(F.doc(db, 'users', uid(), 'done', x.id), { v: x.v, at: F.serverTimestamp() }));
+        await batch.commit();
+      }
+      const snaps = await Promise.all(items.map(x => F.getDoc(F.doc(db, 'keys', x.id))));
+      return Object.fromEntries(snaps.flatMap((s, i) => s.exists() ? [[items[i].id, s.data()]] : []));
+    },
     // Đề kín: chỉ quản trị đọc được
     async getSecret() { return list(await F.getDocs(F.collection(db, 'secret'))); },
     addSecret: items => addAll('secret', items),
@@ -198,6 +255,7 @@ async function firebaseStore(config) {
       return code;
     },
     async joinRoom(code) {
+      if (!isCode(code)) fail('room/not-found');
       const r = await F.getDoc(room(code));
       if (!r.exists()) fail('room/not-found');
       if ((await F.getDoc(member(code))).exists()) return;
@@ -222,7 +280,7 @@ async function firebaseStore(config) {
     submitRoom: (code, data) => F.updateDoc(member(code), { ...data, done: true }),
     async publicRooms() {
       const q = F.query(F.collection(db, 'rooms'), F.where('visibility', '==', 'public'), F.where('status', '==', 'waiting'), F.limit(20));
-      return (await F.getDocs(q)).docs.map(d => ({ ...d.data(), code: d.id }));
+      return (await F.getDocs(q)).docs.filter(d => isCode(d.id)).map(d => tidyRoom(d.id, d.data()));
     },
     async getRoom(code) {
       const s = await F.getDoc(room(code));

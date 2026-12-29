@@ -18,6 +18,11 @@ Khi `js/config.js` còn trống, web chạy ở **chế độ thử**: dữ li�
 
 Mỗi tài khoản có **mã số** 6 chữ số tăng dần từ 100001 (cấp ở lần đăng nhập đầu sau khi xác minh email), xem ở trang Tài khoản. Cần dùng bản `firestore.rules` mới nhất.
 
+## Đáp án chỉ mở sau khi nộp
+Câu hỏi trong ngân hàng nằm ở `questions/` và không kèm đáp án; đáp án và lời giải nằm ở `keys/`. Khi nộp bài (hoặc bấm **Xem đáp án** lúc luyện tập), web gửi câu đã chọn trước, rồi mới đọc được đáp án của đúng những câu đó. Vì vậy nộp bài cần có mạng; mất mạng thì bài được giữ lại và chấm sau.
+
+Sau mỗi lần đổi `firestore.rules` phải dán lại trong Firebase rồi **Publish**. Câu nhập từ bản cũ được tự chuyển sang `keys/` khi tài khoản quản trị mở web.
+
 ## 3. Tạo tài khoản quản trị
 Đăng ký, xác minh email, vào trang **Tài khoản** và chép **UID**. Trong Firestore tạo collection `admins`, thêm document có **Document ID = UID** (thêm một field bất kỳ), rồi tải lại web.
 
@@ -46,5 +51,6 @@ Xem mẫu trong `mau-de.txt`. Dòng `Môn:`, `Chương:`, `Mức độ:` áp d�
 Cần dán bản `firestore.rules` mới nhất. Người thi xong sẽ biết đáp án, nên mỗi lần thi xếp hạng dùng một đề mới. Đề nằm trong `js/exams.js` là công khai, không dùng làm đề kín được.
 
 ## Giới hạn cần biết
-- Ở luyện tập, thi thử và phòng thường, đáp án được tải về trình duyệt để chấm, người rành kỹ thuật có thể xem được hoặc tự sửa điểm. Muốn thi nghiêm túc hơn thì dùng phòng xếp hạng.
+- Đề Toán kèm sẵn (`js/exams.js`) vẫn có đáp án trong mã nguồn công khai. Đề muốn giữ kín thì chỉ nhập qua trang Quản trị, không đưa lên GitHub.
+- Ngân hàng chỉ chặn việc xem đáp án khi chưa gửi bài. Người rành kỹ thuật vẫn có thể gửi bài trống để lấy đáp án, hoặc tự sửa điểm ở phòng thường. Muốn thi nghiêm túc thì dùng phòng xếp hạng.
 - Hình phải là file có sẵn trong repo hoặc link ảnh, trang Quản trị chưa tải ảnh lên được.

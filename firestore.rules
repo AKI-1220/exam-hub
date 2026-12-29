@@ -7,6 +7,7 @@ service cloud.firestore {
 
     function roomNow(code) { return get(/databases/$(database)/documents/rooms/$(code)).data; }
     function roomAfter(code) { return getAfter(/databases/$(database)/documents/rooms/$(code)).data; }
+    function shortText(v, max) { return v is string && v.size() <= max; }
     function isMember(code) { return ok() && exists(/databases/$(database)/documents/rooms/$(code)/members/$(request.auth.uid)); }
     function isRanked(code) { return roomNow(code).get('ranked', false) == true; }
     // Phòng xếp hạng: hạn nộp là hết giờ làm bài thêm 1 phút (khớp với GRACE trong js/store.js)
@@ -46,9 +47,23 @@ service cloud.firestore {
     match /users/{uid}/results/{id} {
       allow read, write: if me(uid);
     }
+    // Câu đã gửi bài: phải ghi ở đây trước thì mới đọc được đáp án trong keys/. Không xóa được.
+    match /users/{uid}/done/{id} {
+      allow get: if me(uid);
+      allow create, update: if me(uid)
+        && request.resource.data.keys().hasOnly(['v', 'at'])
+        && request.resource.data.at == request.time;
+    }
+    // Ngân hàng: câu hỏi (không kèm đáp án) ai đăng nhập cũng đọc được
     match /questions/{id} {
       allow read: if ok();
       allow write: if admin();
+    }
+    // Đáp án và lời giải: chỉ đọc từng câu đã gửi bài, học sinh không liệt kê được cả kho
+    match /keys/{id} {
+      allow get: if admin()
+        || (ok() && exists(/databases/$(database)/documents/users/$(request.auth.uid)/done/$(id)));
+      allow list, write: if admin();
     }
     // Đề kín cho phòng xếp hạng: học sinh không đọc được
     match /secret/{id} {
@@ -57,9 +72,22 @@ service cloud.firestore {
     match /rooms/{code} {
       allow get: if ok();
       allow list: if ok() && resource.data.visibility == 'public';
-      // Chỉ quản trị tạo được phòng xếp hạng
-      allow create: if ok() && request.resource.data.hostUid == request.auth.uid
-        && (request.resource.data.get('ranked', false) == false || admin());
+      // Phòng mới phải đúng khuôn: mã 6 số, không có trường lạ, đang chờ. Chỉ quản trị tạo được phòng xếp hạng.
+      allow create: if ok() && code.matches('^[0-9]{6}$')
+        && request.resource.data.keys().hasAll(['name', 'subject', 'set', 'visibility', 'minutes', 'hostUid', 'hostName', 'status', 'qids', 'startAt'])
+        && request.resource.data.keys().hasOnly(['name', 'subject', 'set', 'visibility', 'minutes', 'hostUid', 'hostName', 'status', 'qids', 'startAt', 'ranked'])
+        && request.resource.data.hostUid == request.auth.uid
+        && shortText(request.resource.data.name, 120)
+        && shortText(request.resource.data.hostName, 120)
+        && shortText(request.resource.data.subject, 20)
+        && shortText(request.resource.data['set'], 200)
+        && request.resource.data.visibility in ['public', 'private']
+        && request.resource.data.minutes is int
+        && request.resource.data.minutes >= 1 && request.resource.data.minutes <= 180
+        && request.resource.data.status == 'waiting'
+        && request.resource.data.qids is list && request.resource.data.qids.size() == 0
+        && request.resource.data.startAt == null
+        && (!('ranked' in request.resource.data) || (request.resource.data.ranked == true && admin()));
       // Chủ phòng chỉ được bấm bắt đầu khi phòng đang chờ: không sửa gì khác, không xóa phòng
       allow update: if ok() && resource.data.hostUid == request.auth.uid
         && resource.data.status == 'waiting'
@@ -75,7 +103,7 @@ service cloud.firestore {
         allow create: if me(uid)
           && getAfter(/databases/$(database)/documents/rooms/$(code)).data.status == 'waiting'
           && request.resource.data.keys().hasOnly(['name', 'done'])
-          && request.resource.data.name is string
+          && shortText(request.resource.data.name, 120)
           && request.resource.data.done == false;
         // Mỗi người chỉ nộp một lần, khi phòng đã bắt đầu.
         // Phòng thường: gửi điểm từ 0 đến 10. Phòng xếp hạng: không được gửi điểm, chỉ đánh dấu đã nộp.
