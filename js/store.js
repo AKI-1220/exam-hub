@@ -66,6 +66,13 @@ function localStore() {
     async getImage(id) { return ls.get('eh_images', {})[id]; },
     async initBank() {},
     async isAdmin() { return true; },
+    async isBlocked() { return ls.get('eh_blocked', []).includes(me().uid); },
+    async hello(p) { ls.set('eh_people', { ...ls.get('eh_people', {}), [me().uid]: { ...p, seen: Date.now() } }); },
+    async getPeople() {
+      const locked = new Set(ls.get('eh_blocked', []));
+      return Object.entries(ls.get('eh_people', {})).map(([uid, p]) => ({ ...p, uid, blocked: locked.has(uid) })).sort((a, b) => b.seen - a.seen);
+    },
+    async setBlocked(uid, on) { const rest = ls.get('eh_blocked', []).filter(x => x !== uid); ls.set('eh_blocked', on ? [...rest, uid] : rest); },
     async memberNo() {
       const all = ls.get('eh_members', {}), id = me().uid;
       if (!all[id]) { all[id] = 100001 + Object.keys(all).length; ls.set('eh_members', all); }
@@ -142,12 +149,20 @@ function localStore() {
     async submitAnswers(code, ans) {
       const u = me();
       editRoom(code, r => {
-        if (!r.ranked || r.status !== 'running' || closed(r) || !r.members[u.uid] || r.answers[u.uid]) fail('permission-denied');
+        if (!r.ranked || r.status !== 'running' || closed(r) || !r.members[u.uid] || (r.answers[u.uid] && !r.answers[u.uid].draft)) fail('permission-denied');
         r.answers[u.uid] = { ans, at: Date.now() };
         r.members[u.uid].done = true;
       });
     },
-    async getAnswers(code) { return Object.entries(roomFor(code, closed).answers).map(([uid, x]) => ({ uid, ...x })); }
+    async getAnswers(code) { return Object.entries(roomFor(code, closed).answers).map(([uid, x]) => ({ uid, ...x })); },
+    async saveAnswerDraft(code, ans) {
+      const u = me();
+      editRoom(code, r => {
+        if (!r.ranked || r.status !== 'running' || closed(r) || !r.members[u.uid] || (r.answers[u.uid] && !r.answers[u.uid].draft)) fail('permission-denied');
+        r.answers[u.uid] = { ans, at: Date.now(), draft: true };
+      });
+    },
+    async getMyAnswers(code) { return rooms()[code]?.answers[me().uid] || null; }
   };
 }
 
@@ -207,6 +222,26 @@ async function firebaseStore(config) {
     },
     async isAdmin() { return (await F.getDoc(F.doc(db, 'admins', uid()))).exists(); },
     rename: name => Au.updateProfile(auth.currentUser, { displayName: name }),
+    // Không đọc được (luật cũ, mất mạng) thì coi như không bị khóa: luật Firestore vẫn chặn người bị khóa
+    async isBlocked() {
+      try { return (await F.getDoc(F.doc(db, 'blocked', uid()))).exists(); } catch (e) { console.error(e); return false; }
+    },
+    // Mỗi ngày ghi một lần cho đỡ tốn lượt ghi
+    async hello(p) {
+      const key = 'eh_hello_' + uid(), mark = JSON.stringify([p, new Date().toDateString()]);
+      if (ls.get(key, '') === mark) return;
+      await F.setDoc(F.doc(db, 'people', uid()), { ...p, seen: Date.now() });
+      ls.set(key, mark);
+    },
+    async getPeople() {
+      const [all, locked] = await Promise.all([
+        F.getDocs(F.query(F.collection(db, 'people'), F.orderBy('seen', 'desc'), F.limit(500))),
+        F.getDocs(F.collection(db, 'blocked'))
+      ]);
+      const ids = new Set(locked.docs.map(d => d.id));
+      return all.docs.map(d => ({ ...d.data(), uid: d.id, blocked: ids.has(d.id) }));
+    },
+    setBlocked: (id, on) => on ? F.setDoc(F.doc(db, 'blocked', id), { at: Date.now() }) : F.deleteDoc(F.doc(db, 'blocked', id)),
     async changePassword(current, next) {
       await Au.reauthenticateWithCredential(auth.currentUser, Au.EmailAuthProvider.credential(auth.currentUser.email, current));
       await Au.updatePassword(auth.currentUser, next);
@@ -363,7 +398,13 @@ async function firebaseStore(config) {
     },
     async getAnswers(code) {
       const snap = await F.getDocs(F.collection(db, 'rooms', code, 'answers'));
-      return snap.docs.map(d => ({ uid: d.id, ans: d.data().ans, at: d.data().at.toMillis() }));
+      return snap.docs.map(d => ({ uid: d.id, ans: d.data().ans, at: d.data().at.toMillis(), draft: d.data().draft === true }));
+    },
+    // Bản tự lưu trong lúc làm bài. Luật cũ không nhận trường draft nên chỉ bị từ chối, không ảnh hưởng lúc nộp
+    saveAnswerDraft: (code, ans) => F.setDoc(F.doc(db, 'rooms', code, 'answers', uid()), { ans, at: F.serverTimestamp(), draft: true }),
+    async getMyAnswers(code) {
+      const s = await F.getDoc(F.doc(db, 'rooms', code, 'answers', uid()));
+      return s.exists() ? { ans: s.data().ans, draft: s.data().draft === true } : null;
     }
   };
 }

@@ -83,3 +83,26 @@ button.cause-row{display:flex;justify-content:space-between;gap:10px;width:100%;
 @media(max-width:480px){.question-head>div{width:100%}.qtable{font-size:12px}.qtable td{padding:5px 3px;white-space:normal}.qtable .katex{font-size:1em}}
 .pass{position:relative}.pass .field{padding-right:76px}
 .pass .peek{position:absolute;right:6px;top:50%;transform:translateY(-50%);padding:5px 10px;font-size:13px;background:var(--soft);color:var(--blue)}
+/* Thanh trên: tên dài thì cắt bằng dấu ba chấm */
+header{gap:10px}header .logo{white-space:nowrap}header>.row{flex-wrap:nowrap;min-width:0}header button{white-space:nowrap;flex:0 0 auto}
+#userLabel{min-width:0;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:480px){header{padding:0 10px}header .logo{font-size:18px}header>.row{gap:6px}header button{padding:8px 10px;font-size:13px}}
+.person{min-width:0;overflow-wrap:anywhere}
+.list-toggle{display:none}
+.quiz-head{min-width:0}.quiz-title{overflow-wrap:anywhere}
+/* Điện thoại: thanh làm bài gọn lại, bảng số câu ẩn đi, bấm "Câu hỏi" mới hiện */
+@media(max-width:800px){
+  .list-toggle{display:inline-block}
+  .quiz-toolbar{padding:8px 10px;margin-bottom:8px}
+  .quiz-toolbar>.between{flex-direction:column;align-items:stretch;gap:6px}
+  .quiz-title{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .exam-toolbar-actions{justify-content:space-between;gap:6px}
+  .exam-toolbar-actions button{padding:6px 10px;font-size:13px;white-space:nowrap}
+  .quiz-layout{position:relative}
+  .quiz-layout .quiz-side,#app.exam-fullscreen .quiz-side{display:none}
+  .quiz-layout.show-list .quiz-side,#app.exam-fullscreen .quiz-layout.show-list .quiz-side{display:block;position:absolute;top:0;left:0;right:0;z-index:6;max-height:70dvh;overflow:auto;box-shadow:0 12px 30px #0006;border-radius:16px}
+  #app.exam-fullscreen .full-toggle{display:none}
+  #app.exam-fullscreen .quiz-scroll{height:calc(100dvh - 128px);min-height:240px}
+  #app.exam-fullscreen .quiz-layout{min-height:0}
+  #app.exam-fullscreen #quiz,#app.exam-fullscreen #exam.page{min-height:0}
+}

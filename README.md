@@ -47,10 +47,13 @@ Xem mẫu trong `mau-de.txt`. Dòng `Môn:`, `Chương:`, `Mức độ:` áp d�
 - Lọc theo môn, theo đề, tìm không cần gõ dấu; mỗi lần hiện 50 câu, bấm **Xem thêm** để hiện tiếp.
 - Chọn một đề thì có nút **Xóa cả đề**.
 - **Điểm học sinh**: điểm thi thử và phòng luyện (300 bài mới nhất). Luyện tập không ghi. Điểm do máy người thi gửi lên nên chỉ để tham khảo.
+- **Tài khoản học sinh**: danh sách người đã đăng nhập (500 người vào gần nhất), nút **Khóa / Mở khóa**. Ai chưa đăng nhập lại từ khi có mục này thì chưa hiện. Khóa chặn vào web và đọc, ghi dữ liệu; không xóa tài khoản.
 
 ## Tài khoản và phòng
 - Ô mật khẩu có nút **Hiện / Ẩn**. Đổi tên và đổi mật khẩu ở trang **Tài khoản**.
 - Tải lại trang vẫn nhớ phòng đang ở; bấm **Rời phòng** để thoát.
+- Nút quay lại của điện thoại chuyển về trang trước. Đang làm bài thì bài vẫn được giữ, đồng hồ vẫn chạy.
+- Trên điện thoại, màn làm bài mở toàn màn hình; bấm **☰ Câu hỏi** để xem danh sách câu và nộp bài.
 - Chủ phòng hoặc quản trị **Hủy phòng** được khi phòng chưa bắt đầu. Phòng công khai chờ quá 24 giờ bị ẩn khỏi danh sách.
 
 ## Ngân hàng lưu trên máy
@@ -60,6 +63,10 @@ Câu hỏi được lưu lại trên máy người dùng và chỉ tải lại k
 1. Vào **Quản trị**, dán đề có dòng `Đề: tên đề`, tích **Đề kín cho phòng xếp hạng** rồi lưu. Học sinh không đọc được đề này.
 2. Vào **Phòng luyện**, tích **Phòng xếp hạng**, chọn đề kín, tạo phòng. Người thi vào phòng trước khi bấm bắt đầu.
 3. Người thi chỉ gửi câu đã chọn. Hết giờ thêm 1 phút thì phòng đóng, đáp án mới mở và điểm mới được chấm.
+
+**Không mất bài:** trong lúc làm, câu đã chọn được tự lưu lên máy chủ (vài giây sau khi chọn). Lỡ tắt máy hay hết pin mà không kịp nộp thì được chấm theo bản lưu cuối, thời gian tính là hết giờ. Vào lại phòng trước khi hết giờ, kể cả trên máy khác, thì làm tiếp được. Đồng hồ trong phòng chỉnh theo giờ máy chủ nên máy sai giờ không ảnh hưởng.
+
+**Trộn đề:** mục **Trộn thứ tự câu và phương án** (tích sẵn) cho mỗi người một thứ tự riêng. Phần có câu nhắc tới câu khác thì giữ thứ tự câu; câu có phương án kiểu "Tất cả đều đúng" thì giữ thứ tự phương án. Trang xem đáp án dùng thứ tự gốc của đề, nên chữ A, B, C, D ở đó có thể khác lúc làm bài (nội dung phương án vẫn ghi đầy đủ).
 
 Cần dán bản `firestore.rules` mới nhất. Người thi xong sẽ biết đáp án, nên mỗi lần thi xếp hạng dùng một đề mới. Đề nằm trong `js/exams.js` là công khai, không dùng làm đề kín được.
 

@@ -1,7 +1,11 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function ok() { return request.auth != null && request.auth.token.email_verified == true; }
+    // Đã đăng nhập, đã xác minh email và không bị khóa
+    function ok() {
+      return request.auth != null && request.auth.token.email_verified == true
+        && !exists(/databases/$(database)/documents/blocked/$(request.auth.uid));
+    }
     function me(uid) { return ok() && request.auth.uid == uid; }
     function admin() { return ok() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
 
@@ -53,6 +57,22 @@ service cloud.firestore {
       allow create, update: if me(uid)
         && request.resource.data.keys().hasOnly(['v', 'at'])
         && request.resource.data.at == request.time;
+    }
+    // Tài khoản bị khóa: quản trị ghi. Người bị khóa chỉ đọc được dòng của mình để biết
+    match /blocked/{uid} {
+      allow get: if (request.auth != null && request.auth.uid == uid) || admin();
+      allow list: if admin();
+      allow create, update: if admin() && uid != request.auth.uid;
+      allow delete: if admin();
+    }
+    // Danh sách học sinh: mỗi người tự ghi tên mình, chỉ quản trị đọc được
+    match /people/{uid} {
+      allow create, update: if me(uid)
+        && request.resource.data.keys().hasOnly(['name', 'email', 'no', 'seen'])
+        && shortText(request.resource.data.name, 120)
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.no is int && request.resource.data.seen is int;
+      allow read: if admin();
     }
     // Số phiên bản ngân hàng: đổi thì máy người dùng mới tải lại câu hỏi
     match /meta/bank {
@@ -165,10 +185,12 @@ service cloud.firestore {
           || (part == 'key' && isMember(code) && isOver(code));
       }
 
-      // Câu đã chọn: gửi một lần, trước hạn, giờ do máy chủ ghi
+      // Câu đã chọn. Bản tự lưu (draft) được ghi đè trong giờ làm; bản nộp cuối thì không sửa được nữa. Giờ do máy chủ ghi
       match /answers/{uid} {
-        allow create: if me(uid) && isMember(code) && isRanked(code) && inTime(code)
-          && request.resource.data.keys().hasOnly(['ans', 'at'])
+        allow create, update: if me(uid) && isMember(code) && isRanked(code) && inTime(code)
+          && (resource == null || resource.data.get('draft', false) == true)
+          && request.resource.data.keys().hasOnly(['ans', 'at', 'draft'])
+          && request.resource.data.get('draft', true) == true
           && request.resource.data.ans is map
           && request.resource.data.at == request.time;
         allow get: if me(uid) || admin() || (isMember(code) && isOver(code));
