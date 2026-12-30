@@ -81,3 +81,5 @@ button.cause-row{display:flex;justify-content:space-between;gap:10px;width:100%;
 .question-head>div{min-width:0}
 .question-card .katex-display,.answer-box .katex-display{overflow-x:auto;overflow-y:hidden;padding:2px 0}
 @media(max-width:480px){.question-head>div{width:100%}.qtable{font-size:12px}.qtable td{padding:5px 3px;white-space:normal}.qtable .katex{font-size:1em}}
+.pass{position:relative}.pass .field{padding-right:76px}
+.pass .peek{position:absolute;right:6px;top:50%;transform:translateY(-50%);padding:5px 10px;font-size:13px;background:var(--soft);color:var(--blue)}

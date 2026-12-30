@@ -16,7 +16,7 @@ const newCode = () => String(Math.floor(100000 + Math.random() * 900000));
 
 // Mã phòng luôn là 6 chữ số. Dữ liệu phòng do người khác ghi nên ép về đúng kiểu trước khi dùng.
 export const isCode = c => /^\d{6}$/.test(c);
-const tidyRoom = (code, r) => ({ ...r, code, name: String(r.name ?? ''), subject: String(r.subject ?? ''), set: String(r.set ?? ''), hostName: String(r.hostName ?? ''), minutes: Number(r.minutes) || 0, qids: Array.isArray(r.qids) ? r.qids : [] });
+const tidyRoom = (code, r) => ({ ...r, code, name: String(r.name ?? ''), subject: String(r.subject ?? ''), set: String(r.set ?? ''), hostName: String(r.hostName ?? ''), minutes: Number(r.minutes) || 0, createdAt: Number(r.createdAt) || 0, qids: Array.isArray(r.qids) ? r.qids : [] });
 const shortName = s => Array.from(s).slice(0, 60).join('');
 // Ngân hàng: câu hỏi và đáp án lưu ở hai nơi
 const splitKey = ({ id, a, why, ...q }) => ({ q, key: { a, why: why || '' } });
@@ -55,6 +55,16 @@ function localStore() {
     async login(email, pass) { sign(email, pass); },
     async logout() { ls.set('eh_session', null); listener(null); },
     async reset() {}, async resend() {}, async reload() { listener(me()); },
+    async rename(name) { ls.set('eh_session', { ...me(), name }); },
+    async changePassword(current, next) { if (next.length < 6) fail('auth/weak-password'); },
+    async reportScore(s) {
+      const all = ls.get('eh_scores', []), uid = me().uid;
+      if (!all.some(x => x.uid === uid && x.rid === s.rid)) ls.set('eh_scores', [...all, { ...s, uid, name: shortName(me().name) }]);
+    },
+    async getScores() { return ls.get('eh_scores', []).sort((a, b) => b.ts - a.ts).slice(0, 300); },
+    async addImage(data) { const id = newId(); ls.set('eh_images', { ...ls.get('eh_images', {}), [id]: data }); return id; },
+    async getImage(id) { return ls.get('eh_images', {})[id]; },
+    async initBank() {},
     async isAdmin() { return true; },
     async memberNo() {
       const all = ls.get('eh_members', {}), id = me().uid;
@@ -90,19 +100,22 @@ function localStore() {
       ls.set(name, done);
       return Object.fromEntries(items.flatMap(x => keys[x.id] ? [[x.id, keys[x.id]]] : []));
     },
+    async deleteQuestions(ids) { for (const id of ids) await this.deleteQuestion(id); },
+    async deleteSecrets(ids) { ls.set('eh_secret', ls.get('eh_secret', []).filter(x => !ids.includes(x.id))); },
     async getSecret() { return ls.get('eh_secret', []); },
     async addSecret(list) { ls.set('eh_secret', [...ls.get('eh_secret', []), ...list.map(q => ({ ...q, id: newId() }))]); },
     async updateSecret(id, q) { ls.set('eh_secret', ls.get('eh_secret', []).map(x => x.id === id ? { ...q, id } : x)); },
     async deleteSecret(id) { ls.set('eh_secret', ls.get('eh_secret', []).filter(x => x.id !== id)); },
     async createRoom(data, sheet) {
       const code = newCode(), all = rooms(), u = me();
-      all[code] = { ...data, code, hostUid: u.uid, hostName: shortName(u.name), status: 'waiting', qids: [], startAt: 0, members: { [u.uid]: { name: shortName(u.name), done: false } }, sheet, answers: {} };
+      all[code] = { ...data, code, hostUid: u.uid, hostName: shortName(u.name), status: 'waiting', qids: [], startAt: 0, createdAt: Date.now(), members: { [u.uid]: { name: shortName(u.name), done: false } }, sheet, answers: {} };
       ls.set('eh_rooms', all);
       return code;
     },
     async joinRoom(code) {
       const u = me();
       editRoom(code, r => {
+        if (r.status === 'closed') fail('room/closed');
         if (r.members[u.uid]) return;
         if (r.status !== 'waiting') fail('room/started');
         r.members[u.uid] = { name: shortName(u.name), done: false };
@@ -120,7 +133,8 @@ function localStore() {
       setTimeout(tick, 0);
       return () => clearInterval(timer);
     },
-    async startRoom(code, qids) { editRoom(code, r => Object.assign(r, { status: 'running', qids, startAt: Date.now() })); },
+    async startRoom(code, qids) { editRoom(code, r => { if (r.status !== 'waiting') fail('permission-denied'); Object.assign(r, { status: 'running', qids, startAt: Date.now() }); }); },
+    async closeRoom(code) { editRoom(code, r => { if (r.status !== 'waiting') fail('permission-denied'); r.status = 'closed'; }); },
     async submitRoom(code, data) { const u = me(); editRoom(code, r => Object.assign(r.members[u.uid], data, { done: true })); },
     async publicRooms() { return Object.values(rooms()).filter(r => isCode(r.code) && r.visibility === 'public' && r.status === 'waiting').map(publicInfo); },
     async getRoom(code) { const r = rooms()[code]; if (!r) fail('room/not-found'); return publicInfo(r); },
@@ -156,7 +170,10 @@ async function firebaseStore(config) {
       await batch.commit();
     }
   };
-  const roomInfo = (code, d) => tidyRoom(code, { ...d, startAt: d.startAt ? d.startAt.toMillis() : 0 });
+  const roomInfo = (code, d) => tidyRoom(code, { ...d, startAt: d.startAt ? d.startAt.toMillis() : 0, createdAt: d.createdAt?.toMillis?.() || 0 });
+  // meta/bank đổi mỗi khi ngân hàng đổi: máy người dùng chỉ tải lại khi số này khác bản đang lưu
+  const bankMark = () => F.doc(db, 'meta', 'bank');
+  const touchBank = () => F.setDoc(bankMark(), { v: Date.now() }).catch(e => console.error(e));
   // Câu hỏi ghi vào questions/, đáp án vào keys/ trong cùng một lần
   const putQuestions = async items => {
     for (let i = 0; i < items.length; i += 200) {
@@ -169,6 +186,7 @@ async function firebaseStore(config) {
       }
       await batch.commit();
     }
+    await touchBank();
   };
   return {
     demo: false,
@@ -188,6 +206,23 @@ async function firebaseStore(config) {
       listener(toUser(auth.currentUser));
     },
     async isAdmin() { return (await F.getDoc(F.doc(db, 'admins', uid()))).exists(); },
+    rename: name => Au.updateProfile(auth.currentUser, { displayName: name }),
+    async changePassword(current, next) {
+      await Au.reauthenticateWithCredential(auth.currentUser, Au.EmailAuthProvider.credential(auth.currentUser.email, current));
+      await Au.updatePassword(auth.currentUser, next);
+    },
+    // Bảng điểm cho quản trị: mỗi bài ghi một lần
+    reportScore: s => F.setDoc(F.doc(db, 'scores', `${uid()}_${s.rid}`), { ...s, uid: uid(), name: myName() }),
+    async getScores() {
+      return (await F.getDocs(F.query(F.collection(db, 'scores'), F.orderBy('ts', 'desc'), F.limit(300)))).docs.map(d => d.data());
+    },
+    async addImage(data) {
+      const ref = F.doc(F.collection(db, 'images'));
+      await F.setDoc(ref, { data });
+      return ref.id;
+    },
+    async getImage(id) { return (await F.getDoc(F.doc(db, 'images', id))).data()?.data; },
+    async initBank() { if (!(await F.getDoc(bankMark())).exists()) await touchBank(); },
     // Mã số 6 chữ số, tăng dần: cấp một lần, ghi bộ đếm và hồ sơ trong cùng một giao dịch
     async memberNo() {
       const mine = F.doc(db, 'users', uid()), counter = F.doc(db, 'meta', 'counter');
@@ -216,15 +251,34 @@ async function firebaseStore(config) {
       return snap.docs.map(d => JSON.parse(d.data().data)).sort((a, b) => b.ts - a.ts);
     },
     saveResult: r => F.setDoc(F.doc(db, 'users', uid(), 'results', r.id), { ts: r.ts, data: JSON.stringify(r) }),
-    async getQuestions() { return list(await F.getDocs(F.collection(db, 'questions'))); },
+    async getQuestions() {
+      let v = null;
+      try { v = (await F.getDoc(bankMark())).data()?.v ?? null; } catch (e) { console.error(e); }
+      const saved = ls.get('eh_bank', null);
+      // Tải lại sau 7 ngày phòng khi có người sửa thẳng trong Firebase Console
+      if (v !== null && saved?.v === v && Date.now() - saved.t < 7 * 86400000) return saved.list;
+      const fresh = list(await F.getDocs(F.collection(db, 'questions')));
+      if (v !== null) ls.set('eh_bank', { v, t: Date.now(), list: fresh });
+      return fresh;
+    },
     addQuestions: putQuestions,
     updateQuestion: (id, q) => putQuestions([{ ...q, id }]),
     sealQuestions: putQuestions,
-    deleteQuestion(id) {
-      const batch = F.writeBatch(db);
-      batch.delete(F.doc(db, 'questions', id));
-      batch.delete(F.doc(db, 'keys', id));
-      return batch.commit();
+    deleteQuestion(id) { return this.deleteQuestions([id]); },
+    async deleteQuestions(ids) {
+      for (let i = 0; i < ids.length; i += 200) {
+        const batch = F.writeBatch(db);
+        ids.slice(i, i + 200).forEach(id => { batch.delete(F.doc(db, 'questions', id)); batch.delete(F.doc(db, 'keys', id)); });
+        await batch.commit();
+      }
+      await touchBank();
+    },
+    async deleteSecrets(ids) {
+      for (let i = 0; i < ids.length; i += 400) {
+        const batch = F.writeBatch(db);
+        ids.slice(i, i + 400).forEach(id => batch.delete(F.doc(db, 'secret', id)));
+        await batch.commit();
+      }
     },
     async getKey(id) { return (await F.getDoc(F.doc(db, 'keys', id))).data(); },
     // Máy chủ chỉ cho đọc đáp án của câu đã gửi bài: ghi câu đã chọn trước, rồi mới đọc
@@ -246,18 +300,24 @@ async function firebaseStore(config) {
       let code = newCode();
       while ((await F.getDoc(room(code))).exists()) code = newCode();
       // Ghi phòng và chủ phòng trong một lần: hoặc được cả hai, hoặc không có gì
-      const batch = F.writeBatch(db);
-      batch.set(room(code), { ...data, hostUid: uid(), hostName: myName(), status: 'waiting', qids: [], startAt: null });
-      batch.set(member(code), { name: myName(), done: false });
-      // Phòng xếp hạng: đề (không đáp án) và đáp án nằm riêng để luật mở khóa vào lúc khác nhau
-      if (sheet) for (const part of ['paper', 'key']) batch.set(F.doc(db, 'rooms', code, 'sheet', part), { json: JSON.stringify(sheet[part]) });
-      await batch.commit();
+      const write = extra => {
+        const batch = F.writeBatch(db);
+        batch.set(room(code), { ...data, ...extra, hostUid: uid(), hostName: myName(), status: 'waiting', qids: [], startAt: null });
+        batch.set(member(code), { name: myName(), done: false });
+        // Phòng xếp hạng: đề (không đáp án) và đáp án nằm riêng để luật mở khóa vào lúc khác nhau
+        if (sheet) for (const part of ['paper', 'key']) batch.set(F.doc(db, 'rooms', code, 'sheet', part), { json: JSON.stringify(sheet[part]) });
+        return batch.commit();
+      };
+      // Luật Firestore bản cũ không nhận createdAt: tạo lại không có trường này để vẫn dùng được
+      try { await write({ createdAt: F.serverTimestamp() }); }
+      catch (e) { if (e?.code !== 'permission-denied') throw e; await write({}); }
       return code;
     },
     async joinRoom(code) {
       if (!isCode(code)) fail('room/not-found');
       const r = await F.getDoc(room(code));
       if (!r.exists()) fail('room/not-found');
+      if (r.data().status === 'closed') fail('room/closed');
       if ((await F.getDoc(member(code))).exists()) return;
       if (r.data().status !== 'waiting') fail('room/started');
       await F.setDoc(member(code), { name: myName(), done: false });
@@ -266,7 +326,8 @@ async function firebaseStore(config) {
       let data = null, members = null;
       const emit = () => data && members && fn(data, members);
       const a = F.onSnapshot(room(code), s => {
-        if (!s.exists()) return fn(null, []);
+        // Mất mạng thì Firestore trả về "không có" từ bộ nhớ đệm: chờ máy chủ, đừng quên phòng
+        if (!s.exists()) return s.metadata?.fromCache ? undefined : fn(null, []);
         data = roomInfo(code, s.data({ serverTimestamps: 'estimate' }));
         emit();
       }, onError);
@@ -277,10 +338,11 @@ async function firebaseStore(config) {
       return () => { a(); b(); };
     },
     startRoom: (code, qids) => F.updateDoc(room(code), { status: 'running', qids, startAt: F.serverTimestamp() }),
+    closeRoom: code => F.updateDoc(room(code), { status: 'closed' }),
     submitRoom: (code, data) => F.updateDoc(member(code), { ...data, done: true }),
     async publicRooms() {
-      const q = F.query(F.collection(db, 'rooms'), F.where('visibility', '==', 'public'), F.where('status', '==', 'waiting'), F.limit(20));
-      return (await F.getDocs(q)).docs.filter(d => isCode(d.id)).map(d => tidyRoom(d.id, d.data()));
+      const q = F.query(F.collection(db, 'rooms'), F.where('visibility', '==', 'public'), F.where('status', '==', 'waiting'), F.limit(50));
+      return (await F.getDocs(q)).docs.filter(d => isCode(d.id)).map(d => roomInfo(d.id, d.data()));
     },
     async getRoom(code) {
       const s = await F.getDoc(room(code));

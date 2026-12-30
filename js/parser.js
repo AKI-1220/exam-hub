@@ -47,7 +47,7 @@ export function parse(text) {
     }
     if (!s) return;
     if (!cur) { errors.push(`Dòng ${i + 1}: nội dung nằm ngoài câu hỏi (thiếu [TN], [DS] hoặc [TLN]).`); return; }
-    if ((m = s.match(/^Hình\s*:\s*((?:https?:|data:image\/)\S+|\S+\.(?:png|jpe?g|gif|svg|webp))$/i))) { cur.img = m[1]; return; }
+    if ((m = s.match(/^Hình\s*:\s*(img:[\w-]+|(?:https?:|data:image\/)\S+|\S+\.(?:png|jpe?g|gif|svg|webp))$/i))) { cur.img = m[1]; return; }
     if ((m = s.match(/^Giải\s*:\s*(.*)$/i))) { cur.inWhy = true; if (m[1]) cur.why.push(m[1]); return; }
     if (cur.inWhy) { cur.why.push(s); return; }
     if (cur.type === 'mc' && (m = s.match(/^(\*)?\s*([A-D])[.)]\s*(.*)$/)) && 'ABCD'.indexOf(m[2]) === cur.options.length) {

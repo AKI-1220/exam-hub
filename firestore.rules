@@ -54,6 +54,36 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['v', 'at'])
         && request.resource.data.at == request.time;
     }
+    // Số phiên bản ngân hàng: đổi thì máy người dùng mới tải lại câu hỏi
+    match /meta/bank {
+      allow get: if ok();
+      allow write: if admin();
+    }
+    // Hình của câu hỏi: xem được từng hình khi biết mã, không liệt kê được
+    match /images/{id} {
+      allow get: if ok();
+      allow create: if admin()
+        && request.resource.data.keys().hasOnly(['data'])
+        && shortText(request.resource.data.data, 300000);
+      allow delete: if admin();
+    }
+    // Bảng điểm: người thi ghi điểm của chính mình một lần, chỉ quản trị đọc được
+    match /scores/{id} {
+      allow create: if ok()
+        && request.resource.data.keys().hasOnly(['uid', 'rid', 'name', 'no', 'title', 'subject', 'mode', 'score', 'correct', 'total', 'seconds', 'ts'])
+        && request.resource.data.uid == request.auth.uid
+        && id == request.auth.uid + '_' + request.resource.data.rid
+        && shortText(request.resource.data.name, 120)
+        && shortText(request.resource.data.title, 200)
+        && shortText(request.resource.data.subject, 20)
+        && shortText(request.resource.data.mode, 10)
+        && request.resource.data.score is number
+        && request.resource.data.score >= 0 && request.resource.data.score <= 10
+        && request.resource.data.no is int && request.resource.data.correct is int
+        && request.resource.data.total is int && request.resource.data.seconds is int
+        && request.resource.data.ts is int;
+      allow read: if admin();
+    }
     // Ngân hàng: câu hỏi (không kèm đáp án) ai đăng nhập cũng đọc được
     match /questions/{id} {
       allow read: if ok();
@@ -75,7 +105,8 @@ service cloud.firestore {
       // Phòng mới phải đúng khuôn: mã 6 số, không có trường lạ, đang chờ. Chỉ quản trị tạo được phòng xếp hạng.
       allow create: if ok() && code.matches('^[0-9]{6}$')
         && request.resource.data.keys().hasAll(['name', 'subject', 'set', 'visibility', 'minutes', 'hostUid', 'hostName', 'status', 'qids', 'startAt'])
-        && request.resource.data.keys().hasOnly(['name', 'subject', 'set', 'visibility', 'minutes', 'hostUid', 'hostName', 'status', 'qids', 'startAt', 'ranked'])
+        && request.resource.data.keys().hasOnly(['name', 'subject', 'set', 'visibility', 'minutes', 'hostUid', 'hostName', 'status', 'qids', 'startAt', 'ranked', 'createdAt'])
+        && (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time)
         && request.resource.data.hostUid == request.auth.uid
         && shortText(request.resource.data.name, 120)
         && shortText(request.resource.data.hostName, 120)
@@ -88,13 +119,16 @@ service cloud.firestore {
         && request.resource.data.qids is list && request.resource.data.qids.size() == 0
         && request.resource.data.startAt == null
         && (!('ranked' in request.resource.data) || (request.resource.data.ranked == true && admin()));
-      // Chủ phòng chỉ được bấm bắt đầu khi phòng đang chờ: không sửa gì khác, không xóa phòng
-      allow update: if ok() && resource.data.hostUid == request.auth.uid
-        && resource.data.status == 'waiting'
-        && request.resource.data.status == 'running'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'qids', 'startAt'])
-        && request.resource.data.qids is list
-        && request.resource.data.startAt == request.time;
+      // Phòng đang chờ: chủ phòng bấm bắt đầu, hoặc chủ phòng / quản trị hủy phòng. Không sửa gì khác, không xóa.
+      allow update: if ok() && resource.data.status == 'waiting'
+        && ((resource.data.hostUid == request.auth.uid
+            && request.resource.data.status == 'running'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'qids', 'startAt'])
+            && request.resource.data.qids is list
+            && request.resource.data.startAt == request.time)
+          || ((resource.data.hostUid == request.auth.uid || admin())
+            && request.resource.data.status == 'closed'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])));
 
       match /members/{uid} {
         allow get: if me(uid);

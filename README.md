@@ -32,7 +32,7 @@ Xem mẫu trong `mau-de.txt`. Dòng `Môn:`, `Chương:`, `Mức độ:` áp d�
 - Môn: Toán, Vật lý, Hóa học, Sinh học, Lịch sử, Địa lí
 - Mức độ: Nhận biết, Thông hiểu, Vận dụng
 - `Đề: tên đề` gom các câu bên dưới thành một đề chọn được ở Thi thử và Phòng luyện
-- `Hình: img/abc.png` (hoặc link https) đặt trong câu hỏi để chèn hình
+- Hình: ở trang Quản trị, chạm vào dòng câu hỏi rồi bấm **Thêm hình** để tải ảnh từ máy (web tự thu nhỏ và chèn dòng `Hình: img:mã`). Cũng dùng được `Hình: img/abc.png` hoặc link https. Mỗi câu một hình
 - Bảng: mỗi hàng một dòng, dạng `| ô 1 | ô 2 |`
 - Mạng nhện chia theo chương. Gõ đúng tên chương để câu hỏi cộng vào đúng góc:
   - Toán: Ứng dụng đạo hàm · Vectơ không gian · Thống kê · Nguyên hàm – Tích phân · Tọa độ Oxyz · Xác suất · Lượng giác · Mũ – Lôgarit · Hình không gian · Tọa độ phẳng
@@ -42,6 +42,19 @@ Xem mẫu trong `mau-de.txt`. Dòng `Môn:`, `Chương:`, `Mức độ:` áp d�
   - Lịch sử: Chiến tranh lạnh · ASEAN · Cách mạng, kháng chiến · Đổi mới · Đối ngoại · Hồ Chí Minh
   - Địa lí: Tự nhiên Việt Nam · Dân cư · Cơ cấu kinh tế · Nông, lâm, thủy sản · Công nghiệp · Dịch vụ · Các vùng kinh tế · Biểu đồ, số liệu
 - Công thức: đặt giữa hai dấu `$`, ví dụ `$x^2$`
+
+## Quản trị: danh sách câu và điểm
+- Lọc theo môn, theo đề, tìm không cần gõ dấu; mỗi lần hiện 50 câu, bấm **Xem thêm** để hiện tiếp.
+- Chọn một đề thì có nút **Xóa cả đề**.
+- **Điểm học sinh**: điểm thi thử và phòng luyện (300 bài mới nhất). Luyện tập không ghi. Điểm do máy người thi gửi lên nên chỉ để tham khảo.
+
+## Tài khoản và phòng
+- Ô mật khẩu có nút **Hiện / Ẩn**. Đổi tên và đổi mật khẩu ở trang **Tài khoản**.
+- Tải lại trang vẫn nhớ phòng đang ở; bấm **Rời phòng** để thoát.
+- Chủ phòng hoặc quản trị **Hủy phòng** được khi phòng chưa bắt đầu. Phòng công khai chờ quá 24 giờ bị ẩn khỏi danh sách.
+
+## Ngân hàng lưu trên máy
+Câu hỏi được lưu lại trên máy người dùng và chỉ tải lại khi quản trị thêm, sửa, xóa câu (đỡ tốn lượt đọc của gói miễn phí). Nếu sửa thẳng trong Firebase Console thì máy người dùng cập nhật chậm nhất sau 7 ngày.
 
 ## 5. Phòng xếp hạng (chỉ quản trị tạo được)
 1. Vào **Quản trị**, dán đề có dòng `Đề: tên đề`, tích **Đề kín cho phòng xếp hạng** rồi lưu. Học sinh không đọc được đề này.
@@ -53,4 +66,4 @@ Cần dán bản `firestore.rules` mới nhất. Người thi xong sẽ biết �
 ## Giới hạn cần biết
 - Đề Toán kèm sẵn (`js/exams.js`) vẫn có đáp án trong mã nguồn công khai. Đề muốn giữ kín thì chỉ nhập qua trang Quản trị, không đưa lên GitHub.
 - Ngân hàng chỉ chặn việc xem đáp án khi chưa gửi bài. Người rành kỹ thuật vẫn có thể gửi bài trống để lấy đáp án, hoặc tự sửa điểm ở phòng thường. Muốn thi nghiêm túc thì dùng phòng xếp hạng.
-- Hình phải là file có sẵn trong repo hoặc link ảnh, trang Quản trị chưa tải ảnh lên được.
+- Ảnh tải lên nằm trong Firestore (`images/`), xóa câu hỏi thì ảnh vẫn còn đó.
