@@ -10,6 +10,27 @@ export const ls = {
     try { localStorage.setItem(k, memory[k]); } catch { /* giữ trong bộ nhớ */ }
   }
 };
+// Kho lớn hơn localStorage, để giữ lịch sử làm bài đã tải. Không dùng được thì thôi, tải lại từ đầu.
+const box = (() => {
+  let opened;
+  const run = async (mode, fn) => {
+    opened ||= new Promise((ok, no) => {
+      const r = indexedDB.open('exam-hub', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+      setTimeout(() => no(new Error('indexedDB chậm')), 3000);
+    });
+    const db = await opened;
+    return new Promise((ok, no) => {
+      const t = db.transaction('kv', mode), req = fn(t.objectStore('kv'));
+      t.oncomplete = () => ok(req.result); t.onerror = t.onabort = () => no(t.error);
+    });
+  };
+  return {
+    get: k => run('readonly', s => s.get(k)).catch(e => { console.error(e); }),
+    set: (k, v) => run('readwrite', s => s.put(v, k)).catch(e => console.error(e))
+  };
+})();
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const newCode = () => String(Math.floor(100000 + Math.random() * 900000));
@@ -83,6 +104,14 @@ function localStore() {
       const key = 'eh_res_' + me().uid;
       ls.set(key, [r, ...ls.get(key, []).filter(x => x.id !== r.id)].sort((a, b) => b.ts - a.ts));
     },
+    async getDraft() { return ls.get('eh_cloud_' + me().uid, null); },
+    async putDraft(rec) { ls.set('eh_cloud_' + me().uid, rec); },
+    async sendReport(r) {
+      const id = `${me().uid}_${r.qid}`;
+      ls.set('eh_reports', [...ls.get('eh_reports', []).filter(x => x.id !== id), { ...r, id, uid: me().uid, name: shortName(me().name) }]);
+    },
+    async getReports() { return ls.get('eh_reports', []).sort((a, b) => b.ts - a.ts); },
+    async deleteReport(id) { ls.set('eh_reports', ls.get('eh_reports', []).filter(x => x.id !== id)); },
     async getQuestions() { return ls.get('eh_questions', []); },
     async addQuestions(list) {
       const keys = ls.get('eh_keys', {});
@@ -281,11 +310,35 @@ async function firebaseStore(config) {
         }
       }
     },
+    // Lịch sử làm bài giữ trên máy, mỗi lần mở web chỉ tải bài mới hoặc mới sửa (u: giờ máy chủ lúc ghi)
     async getResults() {
-      const snap = await F.getDocs(F.collection(db, 'users', uid(), 'results'));
-      return snap.docs.map(d => JSON.parse(d.data().data)).sort((a, b) => b.ts - a.ts);
+      const who = uid(), col = F.collection(db, 'users', who, 'results');
+      const saved = await box.get('results_' + who);
+      // Cứ 7 ngày tải lại toàn bộ một lần cho chắc
+      const some = !!saved && Date.now() - saved.full < 7 * 86400000;
+      const snap = await F.getDocs(some ? F.query(col, F.where('u', '>', F.Timestamp.fromMillis(saved.mark - 60000))) : col);
+      const all = new Map(some ? saved.list.map(r => [r.id, r]) : []);
+      let mark = some ? saved.mark : 0;
+      for (const d of snap.docs) {
+        const x = d.data(), r = JSON.parse(x.data);
+        all.set(r.id, r);
+        mark = Math.max(mark, x.u?.toMillis?.() || 0);
+      }
+      const out = [...all.values()].sort((a, b) => b.ts - a.ts);
+      // Mất mạng thì kết quả đọc có thể thiếu: không ghi đè bản đang giữ
+      if (!snap.metadata?.fromCache) await box.set('results_' + who, { mark, full: some ? saved.full : Date.now(), list: out });
+      return some || out.length ? out : saved?.list || out;
     },
-    saveResult: r => F.setDoc(F.doc(db, 'users', uid(), 'results', r.id), { ts: r.ts, data: JSON.stringify(r) }),
+    saveResult: r => F.setDoc(F.doc(db, 'users', uid(), 'results', r.id), { ts: r.ts, data: JSON.stringify(r), u: F.serverTimestamp() }),
+    async getDraft() {
+      const s = await F.getDoc(F.doc(db, 'users', uid(), 'drafts', 'current'));
+      return s.exists() ? s.data() : null;
+    },
+    putDraft: rec => F.setDoc(F.doc(db, 'users', uid(), 'drafts', 'current'), rec),
+    // Mỗi người một lượt báo cho mỗi câu, báo lại thì ghi đè
+    sendReport: r => F.setDoc(F.doc(db, 'reports', `${uid()}_${r.qid}`), { ...r, uid: uid(), name: myName() }),
+    async getReports() { return list(await F.getDocs(F.query(F.collection(db, 'reports'), F.orderBy('ts', 'desc'), F.limit(200)))); },
+    deleteReport: id => F.deleteDoc(F.doc(db, 'reports', id)),
     async getQuestions() {
       let v = null;
       try { v = (await F.getDoc(bankMark())).data()?.v ?? null; } catch (e) { console.error(e); }

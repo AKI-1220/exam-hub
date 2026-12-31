@@ -106,3 +106,16 @@ header{gap:10px}header .logo{white-space:nowrap}header>.row{flex-wrap:nowrap;min
   #app.exam-fullscreen .quiz-layout{min-height:0}
   #app.exam-fullscreen #quiz,#app.exam-fullscreen #exam.page{min-height:0}
 }
+/* Điện thoại: menu thu thành một nút để nội dung hiện ngay */
+.nav-toggle{display:none}
+@media(max-width:760px){
+  .layout{gap:12px}.wrap{margin:12px auto}
+  aside{padding:6px}
+  aside>.pill{display:none}
+  .nav-toggle{display:flex;width:100%;justify-content:space-between;align-items:center;border:0;color:var(--blue)}
+  #nav{display:none}
+  aside.open #nav{display:grid;margin-top:4px}
+}
+.report-link{display:block;margin-top:8px;padding:5px 10px;font-size:12px}
+.modal textarea.field.note{min-height:80px;font-family:inherit;font-size:15px}
+.modal .field{margin:8px 0}

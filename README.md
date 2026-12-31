@@ -52,9 +52,22 @@ Xem mẫu trong `mau-de.txt`. Dòng `Môn:`, `Chương:`, `Mức độ:` áp d�
 ## Tài khoản và phòng
 - Ô mật khẩu có nút **Hiện / Ẩn**. Đổi tên và đổi mật khẩu ở trang **Tài khoản**.
 - Tải lại trang vẫn nhớ phòng đang ở; bấm **Rời phòng** để thoát.
+- Phòng đang chờ có nút **Gửi link mời**: người nhận mở link, đăng nhập là vào thẳng phòng, không phải gõ mã.
 - Nút quay lại của điện thoại chuyển về trang trước. Đang làm bài thì bài vẫn được giữ, đồng hồ vẫn chạy.
-- Trên điện thoại, màn làm bài mở toàn màn hình; bấm **☰ Câu hỏi** để xem danh sách câu và nộp bài.
+- Trên điện thoại, menu thu vào nút **☰** dưới tên web. Màn làm bài mở toàn màn hình; bấm **☰ Câu hỏi** để xem danh sách câu và nộp bài.
 - Chủ phòng hoặc quản trị **Hủy phòng** được khi phòng chưa bắt đầu. Phòng công khai chờ quá 24 giờ bị ẩn khỏi danh sách.
+
+## Làm tiếp trên máy khác
+Bài đang làm dở (luyện tập, thi thử, phòng thường) được lưu theo tài khoản: gửi lên khi bắt đầu, khi bấm **Lưu và thoát** hoặc chuyển ứng dụng, và khoảng 30 giây sau mỗi lần chọn. Mở web ở máy khác, bấm **Làm tiếp** ở trang Tổng quan. Mỗi tài khoản giữ một bài dở; đồng hồ bài thi vẫn chạy. Bài đã nộp hoặc bỏ ở máy này thì máy kia không nộp đè được. Cần bản `firestore.rules` mới nhất, chưa dán thì bài chỉ lưu trên máy đang làm.
+
+## Báo câu sai
+Sau khi **Xem đáp án** lúc luyện tập, hoặc ở trang xem lại bài, có nút **⚠ Báo câu sai**. Quản trị xem ở **Quản trị → Câu học sinh báo sai**, bấm **Sửa câu** rồi **Đã xử lý**. Đề kèm sẵn trong `js/exams.js` phải sửa trong mã nguồn. Cần bản `firestore.rules` mới nhất.
+
+## Thêm vào màn hình chính điện thoại
+Android (Chrome): menu ⋮ → **Thêm vào màn hình chính**. iPhone (Safari): nút chia sẻ → **Thêm vào MH chính**.
+
+## Lịch sử làm bài lưu trên máy
+Các bài đã làm được giữ lại trên máy, mỗi lần mở web chỉ tải bài mới hoặc mới chấm lại (đỡ tốn mạng và lượt đọc), cứ 7 ngày tải lại toàn bộ một lần.
 
 ## Ngân hàng lưu trên máy
 Câu hỏi được lưu lại trên máy người dùng và chỉ tải lại khi quản trị thêm, sửa, xóa câu (đỡ tốn lượt đọc của gói miễn phí). Nếu sửa thẳng trong Firebase Console thì máy người dùng cập nhật chậm nhất sau 7 ngày.

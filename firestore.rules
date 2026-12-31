@@ -58,6 +58,27 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['v', 'at'])
         && request.resource.data.at == request.time;
     }
+    // Bài làm dở, để làm tiếp trên máy khác: chỉ chính chủ đọc và ghi
+    match /users/{uid}/drafts/{id} {
+      allow read: if me(uid);
+      allow create, update: if me(uid) && id == 'current'
+        && request.resource.data.keys().hasOnly(['id', 'data', 'ts', 'gone'])
+        && shortText(request.resource.data.data, 900000);
+    }
+    // Học sinh báo câu sai: mỗi người một lượt cho mỗi câu, chỉ quản trị đọc và xóa
+    match /reports/{id} {
+      allow create, update: if ok() && request.resource.data.uid == request.auth.uid
+        && id == request.auth.uid + '_' + request.resource.data.qid
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'qid', 'subject', 'title', 'text', 'reason', 'note', 'ts'])
+        && shortText(request.resource.data.name, 120)
+        && shortText(request.resource.data.subject, 20)
+        && shortText(request.resource.data.title, 200)
+        && shortText(request.resource.data.text, 300)
+        && shortText(request.resource.data.reason, 40)
+        && shortText(request.resource.data.note, 300)
+        && request.resource.data.ts is int;
+      allow read, delete: if admin();
+    }
     // Tài khoản bị khóa: quản trị ghi. Người bị khóa chỉ đọc được dòng của mình để biết
     match /blocked/{uid} {
       allow get: if (request.auth != null && request.auth.uid == uid) || admin();

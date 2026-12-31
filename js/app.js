@@ -54,7 +54,7 @@ let roomCode = '', roomData = null, roomMembers = [], unwatch = null, lobbyPhase
 let board = null; // bảng điểm phòng xếp hạng đã hết giờ
 let secretBank = []; // đề kín, chỉ quản trị tải được
 let radarSubject = 'Toán', mistakeFilter = 'all', causeFilter = '', adminFilter = 'all', editId = '', parsed = [];
-let adminSet = '', adminSearch = '', adminShown = 50, scoreList = [], people = [];
+let adminSet = '', adminSearch = '', adminShown = 50, scoreList = [], people = [], reports = [];
 let skew = 0; // giờ máy chủ trừ giờ máy, để máy chỉnh sai giờ không mất bài trong phòng
 const serverNow = () => Date.now() + skew;
 async function syncClock() {
@@ -64,9 +64,14 @@ async function syncClock() {
     const date = Date.parse(res.headers.get('date'));
     if (!date) return;
     const off = date + (Number(res.headers.get('age')) || 0) * 1000 + 500 - (sent + Date.now()) / 2;
-    skew = Math.abs(off) > 2000 ? off : 0;
+    skew = Math.abs(off) > 2000 ? Math.round(off) : 0; // số nguyên: luật Firestore đòi mốc giờ là số nguyên
   } catch (e) { console.error(e); }
 }
+// Chờ tối đa ms mili giây; quá giờ thì trả về undefined
+const soon = (p, ms) => Promise.race([p, new Promise(done => setTimeout(done, ms))]);
+// Điện thoại, kể cả khi xoay ngang
+const compact = () => window.innerWidth <= 800 || window.innerHeight <= 500;
+let autoFull = false; // đang phóng to toàn màn hình chỉ vì màn nhỏ
 const busy = new Set(); // việc đang chạy: bấm lần nữa không làm thêm
 async function once(key, el, run) {
   if (busy.has(key)) return toast('Đang xử lý, chờ một chút...');
@@ -102,6 +107,14 @@ function closeModal(value) {
   $('#modal').classList.add('hidden');
   const done = answerModal; answerModal = null; done?.(value);
 }
+const REASONS = ['Đáp án sai', 'Đề sai hoặc thiếu', 'Hình hoặc công thức lỗi', 'Khác'];
+function reportForm() {
+  closeModal(false);
+  $('#modal').innerHTML = `<div class="panel"><b>Báo câu sai</b><select id="repReason" class="field">${REASONS.map(x => `<option>${x}</option>`).join('')}</select><textarea id="repNote" class="field note" maxlength="300" placeholder="Nói rõ hơn (không bắt buộc)"></textarea><div class="row"><button data-act="yes">Gửi</button><button class="ghost" data-act="no">Quay lại</button></div></div>`;
+  $('#modal').classList.remove('hidden');
+  return new Promise(resolve => { answerModal = ok => resolve(ok ? { reason: $('#repReason').value, note: Array.from($('#repNote').value.trim()).slice(0, 300).join('') } : null); });
+}
+const reportButton = (i, id = '') => `<button class="ghost report-link" data-act="reportQ" data-i="${i}" data-id="${esc(id)}">⚠ Báo câu sai</button>`;
 function errorText(e) {
   return ({
     'auth/invalid-email': 'Email chưa đúng định dạng.',
@@ -216,16 +229,17 @@ async function onUser(u) {
   if (user?.uid === u.uid) return;
   user = u; showAuth('loading');
   if (await store.isBlocked()) { user = null; return showAuth('blocked'); }
-  syncClock();
+  let cloud;
   try {
-    [isAdmin, bank, results] = await Promise.all([store.isAdmin(), loadBank(), store.getResults()]);
+    [isAdmin, bank, results, cloud] = await Promise.all([store.isAdmin(), loadBank(), store.getResults(), soon(readCloud(), 5000), soon(syncClock(), 2500)]);
   } catch (e) { console.error(e); user = null; return showAuth('error'); }
   secretBank = isAdmin ? await loadSecret() : [];
   for (const x of ls.get('eh_ans_' + user.uid, [])) sendAnswers(x.code, x.ans);
   for (const r of ls.get('eh_pending_' + user.uid, [])) { results = [r, ...results.filter(x => x.id !== r.id)]; persist(r); }
   for (const x of ls.get('eh_score_' + user.uid, [])) sendRoomScore(x.code, x.data, true);
   results.sort((a, b) => b.ts - a.ts);
-  quiz = ls.get('eh_draft_' + user.uid, null);
+  quiz = pickDraft(ls.get('eh_draft_' + user.uid, null), cloud);
+  keepDraft();
   const last = ls.get(roomKey(), '');
   roomCode = isCode(last) ? last : '';
   refreshChapters([...results.flatMap(r => r.items.map(it => it.q)), ...(quiz?.qs || [])]);
@@ -234,6 +248,13 @@ async function onUser(u) {
   $('#adminNav').classList.toggle('hidden', !isAdmin);
   history.replaceState({ page: 'home' }, '');
   go('home', false);
+  if (quiz && !quiz.ranked) queueDraft();
+  // Mở web bằng link mời: vào thẳng phòng
+  const invite = ls.get('eh_invite', null);
+  if (invite) {
+    ls.set('eh_invite', null);
+    if (isCode(invite.code) && Date.now() - invite.t < 86400000) { leaveRoom(); go('room'); enterRoom(invite.code); }
+  }
   loadMemberNo(u.uid);
   regradeAll();
   if (isAdmin) { store.initBank().catch(e => console.error(e)); sealBank(); }
@@ -263,7 +284,13 @@ async function loadMemberNo(id) {
 const hello = () => store.hello({ name: Array.from(user.name).slice(0, 60).join(''), email: user.email, no: memberNo || 0 }).catch(e => console.error(e));
 
 /* ---------- điều hướng ---------- */
-function setNav(p) { $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.page === p)); }
+function setNav(p) {
+  $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.page === p));
+  const now = $('#nav button.active'); if (now) $('#navName').textContent = now.textContent.trim().replace(/^\S+\s/, '');
+  openNav(false);
+}
+// Trên điện thoại menu thu lại thành một nút
+function openNav(on) { $('aside').classList.toggle('open', on); $('.nav-toggle').setAttribute('aria-expanded', on); }
 const PAGES = ['home', 'practice', 'exam', 'bank', 'room', 'analysis', 'mistakes', 'profile', 'admin'];
 function go(p, push = true) {
   if (push) history.state?.page === 'quiz' ? history.replaceState({ page: p }, '') : mark(p);
@@ -331,32 +358,93 @@ function bankPage(subject = 'Toán') {
 }
 
 /* ---------- làm bài ---------- */
-const saveDraft = () => { if (user && quiz) ls.set('eh_draft_' + user.uid, quiz); };
+const keepDraft = () => { if (user) ls.set('eh_draft_' + user.uid, quiz); };
+const saveDraft = () => { if (quiz) { quiz.savedAt = serverNow(); keepDraft(); } };
+// Bài làm dở còn được lưu theo tài khoản để làm tiếp trên máy khác (phòng xếp hạng có cách lưu riêng)
+const readCloud = () => Promise.resolve(store.getDraft()).catch(e => { console.error(e); return null; });
+// Bài đang giữ ở máy này đã được nộp hoặc bỏ trên máy khác
+const goneElsewhere = (saved, q) => !!saved?.gone && saved.id === q.id && saved.ts > q.startedAt;
+function parseDraft(saved) {
+  if (!saved || saved.gone) return null;
+  try { const q = JSON.parse(saved.data); q.pushed = q.savedAt; return q; } catch (e) { console.error(e); return null; }
+}
+// Chọn bài làm dở: bản ở máy này hay bản ở tài khoản
+function pickDraft(mine, saved) {
+  const theirs = parseDraft(saved);
+  let out = mine;
+  if (!mine) out = theirs;
+  else if (mine.ranked) out = mine; // bài xếp hạng chỉ máy này giữ
+  else if (goneElsewhere(saved, mine)) out = null;
+  else if (theirs?.id === mine.id) out = theirs.savedAt > (mine.savedAt || 0) ? theirs : mine;
+  // Khác bài: máy này có thay đổi mới hơn mà chưa kịp gửi thì giữ, ngoài ra theo tài khoản
+  else if (theirs) out = mine.pushed !== mine.savedAt && mine.savedAt > saved.ts ? mine : theirs;
+  return out && !results.some(r => r.id === out.id) && !ungraded().some(x => x.id === out.id) ? out : null;
+}
+async function refreshDraft() {
+  const who = user.uid, saved = await readCloud();
+  if (user?.uid !== who) return;
+  if (page === 'quiz') {
+    if (quiz && !quiz.ranked && goneElsewhere(saved, quiz)) { stopDraft(); clearDraft(); doneElsewhere(); }
+    return;
+  }
+  const next = pickDraft(quiz, saved);
+  if (next?.id === quiz?.id && next?.savedAt === quiz?.savedAt) return;
+  quiz = next; keepDraft();
+  if (page === 'home') home();
+}
+async function doneElsewhere() {
+  go('home'); toast('Bài này đã nộp hoặc bỏ trên máy khác.');
+  const who = user.uid;
+  try {
+    const fresh = await store.getResults();
+    if (user?.uid !== who) return;
+    results = [...fresh, ...results.filter(r => !fresh.some(x => x.id === r.id))].sort((a, b) => b.ts - a.ts);
+    if (page === 'home') home();
+  } catch (e) { console.error(e); }
+}
+// Bài đã nộp hoặc đã bỏ: báo cho máy khác, trừ khi tài khoản đang giữ một bài khác
+async function forgetCloud(id) {
+  try {
+    const now = await store.getDraft();
+    if (!now || now.id === id) await store.putDraft({ id, ts: serverNow(), gone: true, data: '' });
+  } catch (e) { console.error(e); }
+}
 const clearDraft = () => { if (user) ls.set('eh_draft_' + user.uid, null); quiz = null; };
 async function startQuiz({ mode, subject, questions, minutes = 0, title, id, end, roomCode: code, ranked = false, closeAt = 0, saved = null }) {
   if (!questions.length) return toast('Chưa có câu hỏi phù hợp.');
   if (quiz && quiz.id !== id && !(await ask('Bạn đang làm dở một bài. Bỏ bài đó và làm bài mới?', 'Bỏ bài cũ'))) return;
-  const now = code ? serverNow() : Date.now();
+  if (quiz && quiz.id !== id && ranked && !quiz.ranked) forgetCloud(quiz.id);
+  const now = serverNow();
   quiz = { id: id || now.toString(36) + Math.random().toString(36).slice(2, 7), mode, subject, title: title || `${MODES[mode]} ${subject}`, qs: sortByType(questions), ans: {}, flags: {}, checked: {}, startedAt: now, end: end || (minutes ? now + minutes * 60000 : 0), room: code || '', ranked, closeAt };
   // Làm tiếp trên máy khác: lấy lại câu đã tự lưu trên máy chủ
   if (saved) quiz.qs.forEach((q, i) => { const v = clean(q, saved[q.id]); if (v !== null) quiz.ans[i] = v; });
   saveDraft(); openQuiz();
+  if (!ranked) pushDraft();
 }
-// Phòng xếp hạng: tự lưu câu đã chọn lên máy chủ, lỡ tắt máy vẫn được chấm theo bản lưu cuối
+// Tự lưu lên máy chủ. Phòng xếp hạng: gửi câu đã chọn, lỡ tắt máy vẫn được chấm theo bản lưu cuối
 let draftTimer = null;
 const chosen = x => Object.fromEntries(x.qs.flatMap((q, i) => answered(q, x.ans[i]) ? [[q.id, x.ans[i]]] : []));
 const showSync = msg => { const el = $('#syncState'); if (el) el.textContent = msg; };
-function queueDraft() { if (quiz?.ranked && !draftTimer) draftTimer = setTimeout(pushDraft, 8000); }
+function queueDraft() { if (quiz && !draftTimer) draftTimer = setTimeout(pushDraft, quiz.ranked ? 8000 : 30000); }
 function stopDraft() { clearTimeout(draftTimer); draftTimer = null; }
 function pushDraft() {
   stopDraft();
-  if (!user || !quiz?.ranked || serverNow() >= quiz.closeAt) return;
-  const current = quiz, ans = chosen(current);
+  if (!user || !quiz) return;
+  const current = quiz;
+  if (!current.ranked) {
+    const at = current.savedAt;
+    if (current.pushed === at) return;
+    return store.putDraft({ id: current.id, ts: at, gone: false, data: JSON.stringify(current) })
+      .then(() => { current.pushed = at; if (quiz === current) keepDraft(); })
+      .catch(e => console.error(e));
+  }
+  if (serverNow() >= current.closeAt) return;
+  const ans = chosen(current);
   if (!Object.keys(ans).length && !current.synced) return;
   showSync('đang lưu...');
   store.saveAnswerDraft(current.room, ans).then(() => {
     current.synced = true;
-    if (quiz === current) { saveDraft(); showSync(`đã lưu ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`); }
+    if (quiz === current) { keepDraft(); showSync(`đã lưu ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`); }
   }).catch(e => { console.error(e); if (quiz === current) showSync('chưa tự lưu được, nhớ bấm Nộp bài'); });
 }
 // Trộn đề: câu nhắc tới câu khác thì giữ nguyên thứ tự cả phần đó
@@ -369,8 +457,7 @@ function mixPaper(paper) {
     .map(q => q.type === 'mc' && !q.o.some(o => FIXED_OPTION.test(o)) ? { ...q, perm: shuffle([0, 1, 2, 3]) } : q);
 }
 const opening = new Set(); // câu luyện tập đang chờ mở đáp án
-const clockNow = () => quiz?.room ? serverNow() : Date.now();
-const remaining = () => Math.max(0, Math.ceil((quiz.end - clockNow()) / 1000));
+const remaining = () => Math.max(0, Math.ceil((quiz.end - serverNow()) / 1000));
 function answeredCount() { return quiz.qs.filter((q, i) => answered(q, quiz.ans[i])).length; }
 function card(i) {
   const q = quiz.qs[i], v = quiz.ans[i], busy = opening.has(`${quiz.id}:${i}`), lock = quiz.checked[i] || busy ? 'disabled' : '';
@@ -381,7 +468,7 @@ function card(i) {
   if (q.type === 'short') h += `<label>Đáp án của bạn</label><input class="field short-answer" data-input="short" data-i="${i}" value="${esc(v ?? '')}" maxlength="100" placeholder="Nhập đáp án..." ${lock}>`;
   if (quiz.mode === 'practice') {
     h += quiz.checked[i]
-      ? `<div class="answer-box"><b>${fraction(q, v) === 1 ? '✓ Đúng' : '✗ Chưa đúng'}</b><div>Đáp án: ${text(answerText(q, q.a))}</div>${q.why ? `<div class="muted">${text(q.why)}</div>` : ''}</div>`
+      ? `<div class="answer-box"><b>${fraction(q, v) === 1 ? '✓ Đúng' : '✗ Chưa đúng'}</b><div>Đáp án: ${text(answerText(q, q.a))}</div>${q.why ? `<div class="muted">${text(q.why)}</div>` : ''}${reportButton(i)}</div>`
       : `<div style="margin-top:10px">${busy ? '<span class="muted">Đang mở đáp án...</span>' : `<button class="secondary" data-act="check" data-i="${i}">Xem đáp án</button>`}</div>`;
   }
   return h + '</article>';
@@ -390,7 +477,8 @@ function openQuiz() {
   if (unwatch) { unwatch(); unwatch = null; }
   page = 'quiz'; mark('quiz');
   // Điện thoại: mọi bài đều mở toàn màn hình cho rộng
-  const full = quiz.mode === 'exam' || quiz.mode === 'room' || window.innerWidth <= 800;
+  const always = quiz.mode === 'exam' || quiz.mode === 'room', full = always || compact();
+  autoFull = !always && full;
   setNav(quiz.mode);
   const names = { mc: 'Trắc nghiệm nhiều phương án', tf: 'Trắc nghiệm đúng/sai', short: 'Trả lời ngắn' };
   let body = '', last = '', part = 0;
@@ -517,6 +605,7 @@ async function finishRanked() {
   }
   finishing = false;
 }
+let handing = false; // đang hỏi máy chủ trước khi nộp
 async function submit(auto) {
   if (!quiz) return;
   const current = quiz.id;
@@ -525,10 +614,23 @@ async function submit(auto) {
     if (!(await ask(left ? `Còn ${left} câu chưa làm. Bạn vẫn nộp bài?` : 'Bạn chắc chắn muốn nộp bài?', 'Nộp bài'))) return;
   } else closeModal(false);
   if (!quiz || quiz.id !== current) return;
+  if (handing) return;
   stopDraft();
-  const done = quiz; clearDraft();
+  let done = quiz;
+  if (!done.ranked) {
+    // Bài này có thể đã được làm tiếp hoặc nộp trên máy khác
+    handing = true;
+    const saved = await soon(readCloud(), 2500);
+    handing = false;
+    if (quiz !== done) return;
+    if (goneElsewhere(saved, done)) { clearDraft(); return doneElsewhere(); }
+    const theirs = parseDraft(saved);
+    if (auto && theirs?.id === done.id && theirs.savedAt > done.savedAt) done = theirs;
+  }
+  clearDraft();
   if (done.ranked) return submitRanked(done, auto);
-  const at = done.room ? serverNow() : Date.now();
+  forgetCloud(done.id);
+  const at = serverNow();
   done.finished = done.end ? Math.min(at, done.end) : at;
   // Giữ bài đã nộp tới khi chấm xong, để mất mạng không mất bài
   ls.set(waitKey(), [...ungraded(), done]);
@@ -578,7 +680,7 @@ function review(id) {
   const r = results.find(x => x.id === id);
   if (!r || !unlocked(r)) return toast('Đáp án chưa mở.');
   mark('review');
-  render(`<button class="ghost" data-act="nav" data-page="analysis">← Phân tích học tập</button><div class="panel" style="margin-top:12px"><h2>${esc(r.title)} · ${r.score.toFixed(2)}/10</h2><p>${tally(r.items)}</p>${r.items.map((it, i) => `<div class="subject" style="margin-bottom:10px"><span class="pill">${esc(it.q.chapter)}</span><div><b>Câu ${i + 1}. ${text(it.q.q)}</b></div>${figure(it.q)}${statementList(it.q)}<p>Bạn chọn: <b>${text(answerText(it.q, it.v))}</b></p><p>Đáp án đúng: <b>${text(answerText(it.q, it.q.a))}</b></p><p class="muted">${text(it.q.why)}</p></div>`).join('')}</div>`);
+  render(`<button class="ghost" data-act="nav" data-page="analysis">← Phân tích học tập</button><div class="panel" style="margin-top:12px"><h2>${esc(r.title)} · ${r.score.toFixed(2)}/10</h2><p>${tally(r.items)}</p>${r.items.map((it, i) => `<div class="subject" style="margin-bottom:10px"><span class="pill">${esc(it.q.chapter)}</span><div><b>Câu ${i + 1}. ${text(it.q.q)}</b></div>${figure(it.q)}${statementList(it.q)}<p>Bạn chọn: <b>${text(answerText(it.q, it.v))}</b></p><p>Đáp án đúng: <b>${text(answerText(it.q, it.q.a))}</b></p><p class="muted">${text(it.q.why)}</p>${reportButton(i, r.id)}</div>`).join('')}</div>`);
   page = 'result'; window.scrollTo(0, 0);
 }
 
@@ -644,7 +746,7 @@ function lobby() {
   if (mine && unlocked(mine)) actions += `<button data-act="review" data-id="${esc(mine.id)}">Xem đáp án</button>`;
   render(`<h1>Phòng luyện</h1><div class="panel"><div class="between"><b>${esc(r.name)}</b><span class="pill">${waiting ? 'Đang chờ' : over || allDone ? 'Đã kết thúc' : phase === 'closing' ? 'Hết giờ' : 'Đang thi'}</span></div>
   <p class="muted">${esc(r.subject)} • ${Number(r.minutes)} phút • Chủ phòng: ${esc(r.hostName)}</p><p>${ranked ? '<span class="pill">Phòng xếp hạng</span> ' : ''}${esc(r.set || 'Đề trộn ngẫu nhiên từ ngân hàng')}</p><h2>Mã phòng: ${esc(r.code)}</h2>
-  <div class="row">${actions}<button class="secondary" data-act="copyCode">Sao chép mã</button><button class="ghost" data-act="exitRoom">Rời phòng</button></div></div>
+  <div class="row">${actions}${waiting ? '<button class="secondary" data-act="shareRoom">Gửi link mời</button>' : ''}<button class="secondary" data-act="copyCode">Sao chép mã</button><button class="ghost" data-act="exitRoom">Rời phòng</button></div></div>
   <div class="panel"><h2>${waiting ? `Thành viên (${roomMembers.length})` : 'Bảng xếp hạng'}</h2><div class="table-wrap"><table><tr><th>#</th><th>Tên</th>${waiting ? '' : '<th>Điểm</th><th>Đúng</th><th>Thời gian</th>'}</tr>${ranking.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.m.name)}${ranked && x.m.uid === r.hostUid ? ' <span class="tag">(chủ phòng)</span>' : ''}</td>${waiting ? '' : x.s ? `<td><b>${Number(x.s.score).toFixed(2)}</b></td><td>${Number(x.s.correct)}/${Number(x.s.total)}</td><td>${fmtTime(Number(x.s.seconds))}</td>` : `<td colspan="3" class="muted">${note(x)}</td>`}</tr>`).join('')}</table></div></div>`);
 }
 async function scoreRoom(code) {
@@ -729,7 +831,7 @@ function mistakesPage() {
   const list = mistakes().filter(x => (mistakeFilter === 'all' || x.it.q.subject === mistakeFilter) && (!causeFilter || x.cause === causeFilter));
   render(`<h1>Sổ tay câu sai</h1><p class="muted">Các câu chưa đúng được lưu lại để ôn tập.</p><div class="panel"><label>Lọc theo môn</label>${select('mFilter', [['all', 'Tất cả môn'], ...SUBJECTS.map(s => [s, s])], mistakeFilter, 'mFilter')}
   ${causeFilter ? `<p class="between"><span>Nguyên nhân: <b>${esc(causeFilter)}</b></span><button class="secondary" data-act="clearCause">Bỏ lọc</button></p>` : ''}
-  ${list.slice(0, 100).map(({ r, it, i, cause }) => `<div class="subject" style="margin-bottom:10px"><span class="pill">${esc(it.q.subject)} • ${esc(it.q.chapter)}</span><div><b>${text(it.q.q)}</b></div>${figure(it.q)}${statementList(it.q)}<p class="muted">Bạn chọn: ${text(answerText(it.q, it.v))}</p><p>Đáp án đúng: <b>${text(answerText(it.q, it.q.a))}</b></p><p class="muted">${text(it.q.why)}</p><label>Nguyên nhân em tự xác định</label>${select(`cause-${esc(r.id)}-${i}`, CAUSES, cause || CAUSES[0]).replace('<select', `<select data-change="cause" data-id="${esc(r.id)}" data-i="${i}"`)}</div>`).join('') || `<p class="muted">${causeFilter ? 'Không có câu nào thuộc loại này.' : 'Chưa có câu sai.'}</p>`}</div>`);
+  ${list.slice(0, 100).map(({ r, it, i, cause }) => `<div class="subject" style="margin-bottom:10px"><span class="pill">${esc(it.q.subject)} • ${esc(it.q.chapter)}</span><div><b>${text(it.q.q)}</b></div>${figure(it.q)}${statementList(it.q)}<p class="muted">Bạn chọn: ${text(answerText(it.q, it.v))}</p><p>Đáp án đúng: <b>${text(answerText(it.q, it.q.a))}</b></p><p class="muted">${text(it.q.why)}</p>${reportButton(i, r.id)}<label>Nguyên nhân em tự xác định</label>${select(`cause-${esc(r.id)}-${i}`, CAUSES, cause || CAUSES[0]).replace('<select', `<select data-change="cause" data-id="${esc(r.id)}" data-i="${i}"`)}</div>`).join('') || `<p class="muted">${causeFilter ? 'Không có câu nào thuộc loại này.' : 'Chưa có câu sai.'}</p>`}</div>`);
 }
 const memberText = () => memberNo ? Number(memberNo) : memberNo === 0 ? '<span class="muted">Chưa cấp được, hãy tải lại trang</span>' : '<span class="muted">Đang cấp...</span>';
 function profile() {
@@ -782,6 +884,7 @@ function admin() {
   <div class="panel"><h2>Câu hỏi đã có (<span id="qcount"></span>)</h2>${select('aFilter', [['all', 'Tất cả môn'], ...SUBJECTS.map(x => [x, x])], adminFilter, 'aFilter')}
   <div id="setBox"></div><input id="aSearch" class="field" data-input="aSearch" value="${esc(adminSearch)}" placeholder="Tìm theo nội dung, chương, tên đề">
   <div id="qlist"></div></div>
+  <div class="panel"><h2>Câu học sinh báo sai</h2><button class="secondary" data-act="loadReports">Xem câu bị báo</button><div id="reports"></div></div>
   <div class="panel"><h2>Tài khoản học sinh</h2><p class="tag">Chỉ hiện người đã đăng nhập từ bản web này. Khóa thì tài khoản đó không vào được nữa.</p><button class="secondary" data-act="loadPeople">Xem danh sách</button><div id="people"></div></div>
   <div class="panel"><h2>Điểm học sinh</h2><p class="tag">Điểm thi thử và phòng luyện, 300 bài mới nhất. Điểm do máy người thi gửi lên.</p><button class="secondary" data-act="loadScores">Xem điểm</button><div id="scores"></div></div>`);
   drawList();
@@ -801,6 +904,15 @@ function drawList() {
   typeset($('#qlist'));
   const exposed = bank.filter(q => !q.builtin && !sealed(q)).length;
   $('#exposed').innerHTML = exposed ? `<p class="error-text">${exposed} câu còn lộ đáp án: hãy dán luật Firestore mới vào Firebase rồi tải lại trang.</p>` : '';
+}
+function drawReports() {
+  const box = $('#reports'); if (!box) return;
+  const all = [...secretBank, ...bank];
+  box.innerHTML = reports.length ? `<p class="tag">${reports.length} lượt báo</p>${reports.map(x => {
+    const q = all.find(q => q.id === x.qid);
+    return `<div class="error-group"><span class="pill">${esc(x.reason)}</span> <span class="tag">${esc(x.name)} · ${esc(new Date(Number(x.ts)).toLocaleString('vi-VN'))}</span><div>${q ? text(q.q) : esc(x.text)}</div>${x.note ? `<p class="person">${esc(x.note)}</p>` : ''}<div class="row">${!q ? '<span class="tag">Câu này không còn trong ngân hàng</span>' : q.builtin ? '<span class="tag">Đề kèm sẵn trong web (sửa ở js/exams.js)</span>' : `<button class="secondary" data-act="edit" data-id="${esc(q.id)}">Sửa câu</button>`}<button class="ghost" data-act="doneReport" data-id="${esc(x.id)}">Đã xử lý</button></div></div>`;
+  }).join('')}` : '<p class="muted">Chưa có câu nào bị báo.</p>';
+  typeset(box);
 }
 function drawPeople(find) {
   const need = fold(find).trim();
@@ -849,7 +961,11 @@ function fillRoomSets() {
 }
 const actions = {
   theme() { document.body.classList.toggle('dark'); ls.set('eh_dark', document.body.classList.contains('dark')); },
-  logout() { store.logout(); },
+  async logout() {
+    if (draftTimer) await soon(Promise.resolve(pushDraft()), 1500);
+    store.logout();
+  },
+  toggleNav() { openNav(!$('aside').classList.contains('open')); },
   yes() { closeModal(true); },
   no() { closeModal(false); },
   nav: d => { causeFilter = ''; go(d.page); },
@@ -891,9 +1007,9 @@ const actions = {
     }
     startQuiz({ mode: 'bank', subject, questions: shuffle(pool).slice(0, Math.max(1, Number($('#bCount').value) || 20)), minutes: Math.max(0, Number($('#bMinutes').value) || 0) });
   },
-  resume() { if (quiz.end && clockNow() >= quiz.end) return submit(true); openQuiz(); },
+  resume() { if (quiz.end && serverNow() >= quiz.end) return submit(true); openQuiz(); },
   toggleList() { $('.quiz-layout').classList.toggle('show-list'); },
-  async discard() { if (await ask('Bỏ bài đang làm? Kết quả sẽ không được lưu.', 'Bỏ bài')) { clearDraft(); go('home'); } },
+  async discard() { if (quiz && await ask('Bỏ bài đang làm? Kết quả sẽ không được lưu.', 'Bỏ bài') && quiz) { stopDraft(); forgetCloud(quiz.id); clearDraft(); go('home'); } },
   tf(d) {
     const i = Number(d.i), j = Number(d.j), v = Array.from({ length: 4 }, (_, k) => quiz.ans[i]?.[k] ?? null);
     v[j] = d.v === 'true';
@@ -909,11 +1025,11 @@ const actions = {
       else { current.qs[i] = q; current.checked[i] = true; }
     } catch (e) { console.error(e); toast('Chưa mở được đáp án, hãy kiểm tra mạng.'); }
     opening.delete(tag);
-    if (quiz === current) { saveDraft(); redrawCard(i); }
+    if (quiz === current) { saveDraft(); queueDraft(); redrawCard(i); }
   },
   regrade: d => { const x = ungraded().find(y => y.id === d.id); if (x) finishQuiz(x, false, true); },
   flag(d, el) {
-    quiz.flags[d.i] = !quiz.flags[d.i]; saveDraft();
+    quiz.flags[d.i] = !quiz.flags[d.i]; saveDraft(); queueDraft();
     el.textContent = quiz.flags[d.i] ? '★ Đã đánh dấu' : '☆ Đánh dấu';
     $(`#qnav-${d.i}`)?.classList.toggle('flag', quiz.flags[d.i]);
   },
@@ -921,7 +1037,7 @@ const actions = {
   unanswered: () => goTo(quiz.qs.findIndex((q, i) => !answered(q, quiz.ans[i]))),
   flagged: () => goTo(quiz.qs.findIndex((q, i) => quiz.flags[i])),
   fullscreen() { $('#app').classList.toggle('exam-fullscreen'); },
-  leaveQuiz() { go('home'); toast(quiz?.end ? 'Đã lưu. Đồng hồ vẫn chạy.' : 'Đã lưu bài đang làm.'); },
+  leaveQuiz() { pushDraft(); go('home'); toast(quiz?.end ? 'Đã lưu. Đồng hồ vẫn chạy.' : 'Đã lưu bài đang làm.'); },
   submit: () => submit(false),
   review: d => review(d.id),
   async createRoom() {
@@ -949,6 +1065,36 @@ const actions = {
     return store.startRoom(roomData.code, qs.map(q => q.id)).catch(e => toast(errorText(e)));
   },
   enterRoomExam,
+  async shareRoom() {
+    const code = roomData.code, url = `${location.origin}${location.pathname}?room=${code}`;
+    if (navigator.share) {
+      try { return await navigator.share({ title: 'EXAM HUB', text: `Vào phòng luyện ${code}`, url }); }
+      catch (e) { if (e?.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(url); toast('Đã sao chép link mời.'); } catch { toast(url); }
+  },
+  async reportQ(d) {
+    const q = d.id ? results.find(r => r.id === d.id)?.items[d.i]?.q : quiz?.qs[d.i];
+    if (!q?.id) return;
+    const picked = await reportForm();
+    if (!picked) return;
+    const cut = (s, n) => Array.from(String(s ?? '')).slice(0, n).join('');
+    const sent = Promise.resolve(store.sendReport({ qid: cut(q.id, 80), subject: cut(q.subject, 20), title: cut(q.set, 200), text: cut(q.q, 300), ...picked, ts: Date.now() }))
+      .then(() => 'ok', e => { console.error(e); return e?.code === 'permission-denied' ? 'denied' : 'error'; });
+    const state = await soon(sent, 4000);
+    toast(state === 'ok' ? 'Đã gửi. Cảm ơn bạn!' : state === 'denied' ? 'Chưa gửi được: quản trị cần dán luật mới.' : state ? 'Chưa gửi được, thử lại sau.' : 'Mạng chậm, câu báo sẽ được gửi sau.');
+  },
+  async loadReports() {
+    const box = $('#reports');
+    box.innerHTML = '<p class="muted">Đang tải...</p>';
+    try { reports = await store.getReports(); }
+    catch (e) { box.innerHTML = `<p class="error-text">${esc(adminError(e))}</p>`; return; }
+    drawReports();
+  },
+  async doneReport(d) {
+    try { await store.deleteReport(d.id); } catch (e) { return toast(adminError(e)); }
+    reports = reports.filter(x => x.id !== d.id); drawReports();
+  },
   copyCode() { navigator.clipboard?.writeText(roomData.code).then(() => toast('Đã sao chép.'), () => toast('Mã phòng: ' + roomData.code)); },
   exitRoom() { dropRoom(); roomPage(); },
   async closeRoom() {
@@ -1059,6 +1205,7 @@ const changes = {
   async file(el) { if (el.files[0]) { $('#source').value = await el.files[0].text(); preview(); } }
 };
 document.addEventListener('click', e => {
+  if (!e.target.closest('aside')) openNav(false);
   const el = e.target.closest('[data-act]'), run = el && actions[el.dataset.act];
   if (run && !el.disabled) once(JSON.stringify(el.dataset), el, () => run(el.dataset, el));
 });
@@ -1085,19 +1232,36 @@ window.addEventListener('popstate', e => {
   causeFilter = '';
   go(PAGES.includes(to) ? to : 'home', false);
 });
-// Tắt màn hình hoặc chuyển ứng dụng: lưu ngay
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && draftTimer) pushDraft(); });
+// Tắt màn hình hoặc chuyển ứng dụng: lưu ngay. Quay lại: xem máy khác có làm tiếp bài không
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { if (draftTimer) pushDraft(); }
+  else if (user && !$('#app').classList.contains('hidden')) refreshDraft();
+});
+// Xoay máy hay đổi cỡ cửa sổ khi đang làm bài
+window.addEventListener('resize', () => {
+  if (page !== 'quiz') return;
+  const app = $('#app');
+  if (compact() && !app.classList.contains('exam-fullscreen')) { app.classList.add('exam-fullscreen'); autoFull = true; }
+  else if (!compact() && autoFull) { app.classList.remove('exam-fullscreen'); autoFull = false; }
+  if (window.innerWidth > 800) $('.quiz-layout')?.classList.remove('show-list');
+});
 setInterval(() => {
   if (user && page === 'room' && roomData?.status === 'running' && roomPhase(roomData) !== lobbyPhase) lobby();
   finishRanked();
   if (!user || !quiz?.end) return;
   const clock = $('#clock'); if (clock) clock.textContent = fmtTime(remaining());
-  if (clockNow() >= quiz.end) submit(true);
+  if (serverNow() >= quiz.end) submit(true);
 }, 500);
 
 window.addEventListener('online', () => { if (user && !$('#app').classList.contains('hidden')) regradeAll(); });
 
 /* ---------- khởi động ---------- */
 if (ls.get('eh_dark', false)) document.body.classList.add('dark');
+// Link mời vào phòng: nhớ mã lại, vì có thể còn phải đăng nhập
+const invited = new URLSearchParams(location.search).get('room');
+if (invited !== null) {
+  if (isCode(invited)) ls.set('eh_invite', { code: invited, t: Date.now() });
+  history.replaceState(history.state, '', location.pathname);
+}
 showAuth('loading');
 createStore(firebaseConfig).then(s => { store = s; store.onAuth(onUser); }).catch(e => { console.error(e); showAuth('error'); });
