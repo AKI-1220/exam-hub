@@ -119,3 +119,12 @@ header{gap:10px}header .logo{white-space:nowrap}header>.row{flex-wrap:nowrap;min
 .report-link{display:block;margin-top:8px;padding:5px 10px;font-size:12px}
 .modal textarea.field.note{min-height:80px;font-family:inherit;font-size:15px}
 .modal .field{margin:8px 0}
+.timer.low{color:var(--red)}
+.katex.wide{display:inline-block;max-width:100%;overflow-x:auto;overflow-y:hidden;vertical-align:bottom;padding-bottom:2px}
+.question-card .qopt>span{min-width:0}
+.short-row{display:flex;gap:8px;align-items:flex-start}.short-row .field{flex:1;min-width:0}
+.short-row .sign{margin-top:6px;white-space:nowrap}
+.between>h2{margin-bottom:0}
+.between>button,td button{white-space:nowrap}
+@media(max-width:560px){.table-wrap td,.table-wrap th{padding:8px 5px;font-size:13px}.table-wrap td button{padding:7px 9px;font-size:13px;margin:2px 0}.qtable td{font-size:inherit}}
+td>span.tag{white-space:nowrap}

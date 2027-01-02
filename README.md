@@ -46,7 +46,9 @@ Xem mẫu trong `mau-de.txt`. Dòng `Môn:`, `Chương:`, `Mức độ:` áp d�
 ## Quản trị: danh sách câu và điểm
 - Lọc theo môn, theo đề, tìm không cần gõ dấu; mỗi lần hiện 50 câu, bấm **Xem thêm** để hiện tiếp.
 - Chọn một đề thì có nút **Xóa cả đề**.
-- **Điểm học sinh**: điểm thi thử và phòng luyện (300 bài mới nhất). Luyện tập không ghi. Điểm do máy người thi gửi lên nên chỉ để tham khảo.
+- **Điểm học sinh**: điểm thi thử và phòng luyện. Bảng hiện 300 bài mới nhất; **Tải file Excel** lấy tới 5000 bài (đang gõ ô tìm thì chỉ lấy dòng khớp). Luyện tập không ghi. Điểm do máy người thi gửi lên nên chỉ để tham khảo.
+- **Câu học sinh sai nhiều nhất**: 20 câu, tính từ 1000 bài thi thử và phòng luyện gần nhất. Chỉ tính bài nộp sau khi dán bản `firestore.rules` mới.
+- **Tải các câu đang hiện (.txt)**: sao lưu đề kèm đáp án, lời giải, hình; nhập lại được bằng chính ô Nhập đề. Đề công khai và đề kín ra hai file (file `de-kin` khi nhập lại phải tích **Đề kín**). Giữ file cẩn thận vì có đáp án.
 - **Tài khoản học sinh**: danh sách người đã đăng nhập (500 người vào gần nhất), nút **Khóa / Mở khóa**. Ai chưa đăng nhập lại từ khi có mục này thì chưa hiện. Khóa chặn vào web và đọc, ghi dữ liệu; không xóa tài khoản.
 
 ## Tài khoản và phòng
@@ -56,6 +58,15 @@ Xem mẫu trong `mau-de.txt`. Dòng `Môn:`, `Chương:`, `Mức độ:` áp d�
 - Nút quay lại của điện thoại chuyển về trang trước. Đang làm bài thì bài vẫn được giữ, đồng hồ vẫn chạy.
 - Trên điện thoại, menu thu vào nút **☰** dưới tên web. Màn làm bài mở toàn màn hình; bấm **☰ Câu hỏi** để xem danh sách câu và nộp bài.
 - Chủ phòng hoặc quản trị **Hủy phòng** được khi phòng chưa bắt đầu. Phòng công khai chờ quá 24 giờ bị ẩn khỏi danh sách.
+- Lúc tạo phòng chọn được **số phút** (1–180).
+- Khi phòng đang chờ, chủ phòng bấm **Mời ra** để bỏ một người; người đó không vào lại phòng này được. Ai bấm **Rời phòng** lúc này thì tên cũng được bỏ.
+- Phòng đã thi xem lại bảng điểm ở **Phân tích → Lịch sử làm bài → Xếp hạng**.
+
+## Khi làm bài
+- **Luyện tập** chỉ chấm những câu đã làm hoặc đã xem đáp án.
+- **Sổ tay câu sai**: bấm **Làm lại** để luyện đúng các câu đang sai (tối đa 40 câu một lượt); làm đúng thì câu rời sổ tay.
+- Câu trả lời ngắn mở bàn phím số, có nút **+/−** cho số âm.
+- Còn 5 phút đồng hồ chuyển đỏ và web nhắc; còn 1 phút nhắc thêm lần nữa.
 
 ## Làm tiếp trên máy khác
 Bài đang làm dở (luyện tập, thi thử, phòng thường) được lưu theo tài khoản: gửi lên khi bắt đầu, khi bấm **Lưu và thoát** hoặc chuyển ứng dụng, và khoảng 30 giây sau mỗi lần chọn. Mở web ở máy khác, bấm **Làm tiếp** ở trang Tổng quan. Mỗi tài khoản giữ một bài dở; đồng hồ bài thi vẫn chạy. Bài đã nộp hoặc bỏ ở máy này thì máy kia không nộp đè được. Cần bản `firestore.rules` mới nhất, chưa dán thì bài chỉ lưu trên máy đang làm.

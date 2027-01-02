@@ -28,6 +28,8 @@ export function parse(text) {
     } else {
       if (!short) return bad('câu [TLN] thiếu dòng "Đáp án:".');
       q.a = short;
+      // Đáp án không phải số thì lúc làm bài mở bàn phím chữ
+      if (!/^[-−]?\d+([.,]\d+)?$/.test(short.replace(/\s/g, ''))) q.abc = true;
     }
     questions.push(q);
   };
@@ -65,10 +67,11 @@ export function parse(text) {
   return { questions, errors };
 }
 
-export function serialize(q) {
+// full: ghi cả dòng trống, để nối nhiều câu thành một file mà câu sau không nhận nhầm mức độ, đề của câu trước
+export function serialize(q, full = false) {
   const out = [`Môn: ${q.subject}`, `Chương: ${q.chapter}`];
-  if (q.level) out.push(`Mức độ: ${q.level}`);
-  if (q.set) out.push(`Đề: ${q.set}`);
+  if (q.level || full) out.push(`Mức độ: ${q.level || ''}`.trim());
+  if (q.set || full) out.push(`Đề: ${q.set || ''}`.trim());
   out.push('', `[${q.type === 'mc' ? 'TN' : q.type === 'tf' ? 'DS' : 'TLN'}] ${q.q}`);
   if (q.img) out.push(`Hình: ${q.img}`);
   if (q.type === 'mc') q.o.forEach((o, i) => out.push(`${q.a === i ? '*' : ''}${'ABCD'[i]}. ${o}`));

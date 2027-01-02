@@ -82,7 +82,7 @@ function localStore() {
       const all = ls.get('eh_scores', []), uid = me().uid;
       if (!all.some(x => x.uid === uid && x.rid === s.rid)) ls.set('eh_scores', [...all, { ...s, uid, name: shortName(me().name) }]);
     },
-    async getScores() { return ls.get('eh_scores', []).sort((a, b) => b.ts - a.ts).slice(0, 300); },
+    async getScores(max = 300) { return ls.get('eh_scores', []).sort((a, b) => b.ts - a.ts).slice(0, max); },
     async addImage(data) { const id = newId(); ls.set('eh_images', { ...ls.get('eh_images', {}), [id]: data }); return id; },
     async getImage(id) { return ls.get('eh_images', {})[id]; },
     async initBank() {},
@@ -129,6 +129,7 @@ function localStore() {
       ls.set('eh_keys', keys); ls.set('eh_questions', ls.get('eh_questions', []).filter(x => x.id !== id));
     },
     async getKey(id) { return ls.get('eh_keys', {})[id]; },
+    async getKeys(ids) { const all = ls.get('eh_keys', {}); return Object.fromEntries(ids.flatMap(id => all[id] ? [[id, all[id]]] : [])); },
     // Gửi câu đã chọn rồi mới lấy được đáp án của đúng những câu đó
     async reveal(items) {
       const name = 'eh_done_' + me().uid, done = ls.get(name, {}), keys = ls.get('eh_keys', {});
@@ -154,7 +155,15 @@ function localStore() {
         if (r.status === 'closed') fail('room/closed');
         if (r.members[u.uid]) return;
         if (r.status !== 'waiting') fail('room/started');
+        if (r.banned?.[u.uid]) fail('room/banned');
         r.members[u.uid] = { name: shortName(u.name), done: false };
+      });
+    },
+    async leaveMember(code) { const u = me(); editRoom(code, r => { if (r.status !== 'waiting' || r.hostUid === u.uid) fail('permission-denied'); delete r.members[u.uid]; }); },
+    async kick(code, who) {
+      editRoom(code, r => {
+        if (r.status !== 'waiting' || who === r.hostUid) fail('permission-denied');
+        delete r.members[who]; r.banned = { ...r.banned, [who]: true };
       });
     },
     watchRoom(code, fn) {
@@ -165,9 +174,9 @@ function localStore() {
         last = now;
         fn(r ? publicInfo(r) : null, r ? Object.entries(r.members).map(([uid, m]) => ({ uid, ...m })) : []);
       };
-      const timer = setInterval(tick, 1000);
-      setTimeout(tick, 0);
-      return () => clearInterval(timer);
+      // Đã thôi theo dõi thì lần đọc đầu đang chờ cũng không được chạy nữa
+      const timer = setInterval(tick, 1000), first = setTimeout(tick, 0);
+      return () => { clearInterval(timer); clearTimeout(first); };
     },
     async startRoom(code, qids) { editRoom(code, r => { if (r.status !== 'waiting') fail('permission-denied'); Object.assign(r, { status: 'running', qids, startAt: Date.now() }); }); },
     async closeRoom(code) { editRoom(code, r => { if (r.status !== 'waiting') fail('permission-denied'); r.status = 'closed'; }); },
@@ -276,9 +285,18 @@ async function firebaseStore(config) {
       await Au.updatePassword(auth.currentUser, next);
     },
     // Bảng điểm cho quản trị: mỗi bài ghi một lần
-    reportScore: s => F.setDoc(F.doc(db, 'scores', `${uid()}_${s.rid}`), { ...s, uid: uid(), name: myName() }),
-    async getScores() {
-      return (await F.getDocs(F.query(F.collection(db, 'scores'), F.orderBy('ts', 'desc'), F.limit(300)))).docs.map(d => d.data());
+    // Luật bản cũ không nhận hai trường asked, wrong: gửi lại không kèm để vẫn có điểm
+    async reportScore(s) {
+      const ref = F.doc(db, 'scores', `${uid()}_${s.rid}`), full = { ...s, uid: uid(), name: myName() };
+      try { await F.setDoc(ref, full); }
+      catch (e) {
+        if (e?.code !== 'permission-denied') throw e;
+        const { asked, wrong, ...old } = full;
+        await F.setDoc(ref, old);
+      }
+    },
+    async getScores(max = 300) {
+      return (await F.getDocs(F.query(F.collection(db, 'scores'), F.orderBy('ts', 'desc'), F.limit(max)))).docs.map(d => d.data());
     },
     async addImage(data) {
       const ref = F.doc(F.collection(db, 'images'));
@@ -369,6 +387,14 @@ async function firebaseStore(config) {
       }
     },
     async getKey(id) { return (await F.getDoc(F.doc(db, 'keys', id))).data(); },
+    async getKeys(ids) {
+      const out = {};
+      for (let i = 0; i < ids.length; i += 100) {
+        const snaps = await Promise.all(ids.slice(i, i + 100).map(id => F.getDoc(F.doc(db, 'keys', id))));
+        snaps.forEach((s, j) => { if (s.exists()) out[ids[i + j]] = s.data(); });
+      }
+      return out;
+    },
     // Máy chủ chỉ cho đọc đáp án của câu đã gửi bài: ghi câu đã chọn trước, rồi mới đọc
     async reveal(items) {
       for (let i = 0; i < items.length; i += 400) {
@@ -408,7 +434,19 @@ async function firebaseStore(config) {
       if (r.data().status === 'closed') fail('room/closed');
       if ((await F.getDoc(member(code))).exists()) return;
       if (r.data().status !== 'waiting') fail('room/started');
-      await F.setDoc(member(code), { name: myName(), done: false });
+      try { await F.setDoc(member(code), { name: myName(), done: false }); }
+      catch (e) {
+        // Người bị chủ phòng mời ra thì luật từ chối
+        if (e?.code === 'permission-denied' && await F.getDoc(F.doc(db, 'rooms', code, 'banned', uid())).then(s => s.exists(), () => false)) fail('room/banned');
+        throw e;
+      }
+    },
+    leaveMember: code => F.deleteDoc(member(code)),
+    kick(code, who) {
+      const batch = F.writeBatch(db);
+      batch.set(F.doc(db, 'rooms', code, 'banned', who), { at: F.serverTimestamp() });
+      batch.delete(F.doc(db, 'rooms', code, 'members', who));
+      return batch.commit();
     },
     watchRoom(code, fn, onError) {
       let data = null, members = null;
@@ -420,6 +458,8 @@ async function firebaseStore(config) {
         emit();
       }, onError);
       const b = F.onSnapshot(F.collection(db, 'rooms', code, 'members'), s => {
+        // Bộ nhớ đệm có thể chưa đủ người: chưa thấy mình thì chờ máy chủ, đừng tưởng bị mời ra
+        if (s.metadata?.fromCache && !s.docs.some(d => d.id === uid())) return;
         members = s.docs.map(d => ({ uid: d.id, ...d.data() }));
         emit();
       }, onError);
